@@ -132,6 +132,9 @@ Panel {
   readonly property bool oneBudVisible: pods.hasAirPods && pods.supportsOneBudANC
   readonly property bool earVisible: Model.showsEarDetection({ connected: pods.hasAirPods, modelInt: pods.modelInt })
   readonly property string lidLabel: Model.lidText(pods.lidState)
+  // The last known lid word holds through unknown readings, so the case row never flashes its charging fallback.
+  property string lastLidLabel: "Unknown"
+  onLidLabelChanged: if (lidLabel !== "") lastLidLabel = lidLabel
 
   // The daemon names the family, so the mark is the shape of the device actually connected.
   readonly property string podsVariant: Model.markVariant(pods.isHeadset, pods.isProSeries)
@@ -441,13 +444,22 @@ Panel {
           width: parent.width
           spacing: Style.spacing.panelGap
 
-          Text {
-            textFormat: Text.PlainText
-            text: "AirPods"
-            color: root.page === "airpods" ? root.foreground : root.quiet
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
-            font.bold: root.page === "airpods"
+          Rectangle {
+            implicitWidth: airpodsTab.implicitWidth + Style.space(24)
+            implicitHeight: Style.space(28)
+            radius: Style.cornerRadius
+            color: root.page === "airpods" ? root.focusFill : root.toggleOffFill
+
+            Text {
+              id: airpodsTab
+              anchors.centerIn: parent
+              textFormat: Text.PlainText
+              text: "AirPods"
+              color: root.page === "airpods" ? root.foreground : root.quiet
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              font.bold: root.page === "airpods"
+            }
 
             MouseArea {
               anchors.fill: parent
@@ -456,13 +468,22 @@ Panel {
             }
           }
 
-          Text {
-            textFormat: Text.PlainText
-            text: Model.LABEL_HEAD_MOUSE
-            color: root.page === "head" ? root.foreground : root.quiet
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
-            font.bold: root.page === "head"
+          Rectangle {
+            implicitWidth: headTab.implicitWidth + Style.space(24)
+            implicitHeight: Style.space(28)
+            radius: Style.cornerRadius
+            color: root.page === "head" ? root.focusFill : root.toggleOffFill
+
+            Text {
+              id: headTab
+              anchors.centerIn: parent
+              textFormat: Text.PlainText
+              text: Model.LABEL_HEAD_MOUSE
+              color: root.page === "head" ? root.foreground : root.quiet
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              font.bold: root.page === "head"
+            }
 
             MouseArea {
               anchors.fill: parent
@@ -515,7 +536,7 @@ Panel {
               width: parent.width
               label: Model.LABEL_CASE
               pod: ({ level: pods.caseBattery.level, charging: pods.caseBattery.charging, inEar: false })
-              meta: root.lidLabel
+              meta: root.lidLabel !== "" ? root.lidLabel : root.lastLidLabel
             }
           }
         }

@@ -132,6 +132,9 @@ Panel {
   readonly property bool oneBudVisible: pods.hasAirPods && pods.supportsOneBudANC
   readonly property bool earVisible: Model.showsEarDetection({ connected: pods.hasAirPods, modelInt: pods.modelInt })
   readonly property string lidLabel: Model.lidText(pods.lidState)
+  // The last known lid word holds through unknown readings, so the case row never flashes its charging fallback.
+  property string lastLidLabel: "Unknown"
+  onLidLabelChanged: if (lidLabel !== "") lastLidLabel = lidLabel
 
   // The daemon names the family, so the mark is the shape of the device actually connected.
   readonly property string podsVariant: Model.markVariant(pods.isHeadset, pods.isProSeries)
@@ -478,7 +481,7 @@ Panel {
               width: parent.width
               label: Model.LABEL_CASE
               pod: ({ level: pods.caseBattery.level, charging: pods.caseBattery.charging, inEar: false })
-              meta: root.lidLabel
+              meta: root.lidLabel !== "" ? root.lidLabel : root.lastLidLabel
             }
           }
         }

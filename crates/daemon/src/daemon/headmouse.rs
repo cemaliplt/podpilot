@@ -53,8 +53,8 @@ impl Default for HeadmouseConfig {
             profile: Profile {
                 yaw_sign: 1.0,
                 lat: Vec3::new(0.0921, 0.522, -0.848),
-                pitch_sign: 1.0,
-                roll_sign: 1.0,
+                pitch_sign: -1.0,
+                roll_sign: -1.0,
             },
             opentrack: OpentrackConfig::default(),
             mouse: MouseConfig::default(),
