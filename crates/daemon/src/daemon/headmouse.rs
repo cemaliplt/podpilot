@@ -28,6 +28,7 @@ const WAKE_INTERVAL_US: u32 = 40_000;
 const DEFAULT_INTERVAL_US: u32 = 10_000;
 const MAX_DT_S: f64 = 0.15;
 const DEFAULT_DT_S: f64 = 0.01;
+const CONFIG_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Incoming MTU the sensor stream is announced at; the default MTU does not announce it.
 pub(super) const IOS_MTU: u16 = 2582;
@@ -246,6 +247,7 @@ pub(super) struct HeadmouseSession {
     channel_open: bool,
     last_ts_ns: Option<u64>,
     last_produced_t_s: Option<f64>,
+    last_poll_at: Option<Duration>,
     counters: HeadmouseCounters,
     tracker: Option<HeadTracker>,
     sender: Option<UdpSender>,
@@ -333,6 +335,7 @@ impl HeadmouseSession {
             channel_open: false,
             last_ts_ns: None,
             last_produced_t_s: None,
+            last_poll_at: None,
             counters: HeadmouseCounters::default(),
             tracker: None,
             sender: None,
@@ -377,8 +380,17 @@ impl HeadmouseSession {
         self.mouse.set_config(self.config.mouse);
     }
 
+    /// When the driver should next wake just to poll the config file.
+    pub(super) fn next_poll_at(&self, now: Duration) -> Option<Duration> {
+        Some(
+            self.last_poll_at
+                .map_or(now, |last| last.saturating_add(CONFIG_POLL_INTERVAL)),
+        )
+    }
+
     /// Reloads the config file when it changed; returns packets to send for the transition.
     pub(super) fn poll_config(&mut self, now: Duration) -> Vec<Vec<u8>> {
+        self.last_poll_at = Some(now);
         let mtime = file_stamp(&self.config_path);
         if mtime == self.config_mtime {
             return Vec::new();

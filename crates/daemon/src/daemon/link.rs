@@ -287,6 +287,7 @@ impl Driver {
             .chain(self.policy.deadline())
             .chain(self.exit.as_ref().map(|exit| exit.by))
             .chain(self.outlets.headmouse.due_at())
+            .chain(self.outlets.headmouse.next_poll_at(self.started.elapsed()))
             .min()
             .and_then(|at| self.started.checked_add(at));
         let next = next_of(inputs, self.channel.as_mut(), &mut self.channel_first);
