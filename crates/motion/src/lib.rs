@@ -1,3 +1,9 @@
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// Derived from MousePods (https://github.com/starman-tech/mousepods)
+// Copyright 2026 Matteo Gaudioso (starman-tech)
+// Changes to the original Python implementation: Rust port for PodPilot.
+
 //! AirPods head-tracking sensor stream: wire decode, motion engine and cursor mapping.
 
 pub mod engine;

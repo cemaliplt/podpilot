@@ -1,8 +1,10 @@
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// Derived from MousePods (https://github.com/starman-tech/mousepods)
+// Copyright 2026 Matteo Gaudioso (starman-tech)
+// Changes to the original Python implementation: Rust port for PodPilot.
+
 //! Small fixed-size vector helpers shared by the motion engine and the cursor mapping.
-#![expect(
-    clippy::arithmetic_side_effects,
-    reason = "sensor float maths: inputs are bounded sensor readings and small fixed steps"
-)]
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Vec3 {
@@ -43,15 +45,6 @@ impl Vec3 {
     }
 
     #[must_use]
-    pub fn sub(self, other: Self) -> Self {
-        Self {
-            x: self.x - other.x,
-            y: self.y - other.y,
-            z: self.z - other.z,
-        }
-    }
-
-    #[must_use]
     pub fn scale(self, k: f64) -> Self {
         Self {
             x: self.x * k,
@@ -73,7 +66,12 @@ impl Vec3 {
     /// Component of `self` perpendicular to `axis`, which must be a unit vector.
     #[must_use]
     pub fn reject(self, axis: Self) -> Self {
-        self.sub(axis.scale(self.dot(axis)))
+        let projected = self.dot(axis);
+        Self {
+            x: self.x - axis.x * projected,
+            y: self.y - axis.y * projected,
+            z: self.z - axis.z * projected,
+        }
     }
 }
 
@@ -85,6 +83,18 @@ impl std::ops::Add for Vec3 {
             x: self.x + other.x,
             y: self.y + other.y,
             z: self.z + other.z,
+        }
+    }
+}
+
+impl std::ops::Sub for Vec3 {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        Self {
+            x: self.x - other.x,
+            y: self.y - other.y,
+            z: self.z - other.z,
         }
     }
 }

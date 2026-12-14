@@ -10,10 +10,8 @@
     reason = "byte offsets and unit conversions inside packets whose length was just checked"
 )]
 #![expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
     clippy::as_conversions,
-    reason = "report fields are documented as f32 and int16 wire values"
+    reason = "report subpacket fields are masked wire bitfields"
 )]
 
 use crate::math::Vec3;
@@ -21,7 +19,7 @@ use crate::math::Vec3;
 /// Opcode 0x17, service id 0x10, the ten byte prefix of every SensorDataWX packet.
 pub const WX_PREFIX: [u8; 10] = [0x04, 0x00, 0x04, 0x00, 0x17, 0x00, 0x00, 0x00, 0x10, 0x00];
 /// Opcode 0x17, service id 0x08, the ten byte prefix of every RemoteHID packet.
-pub const RHID_PREFIX: [u8; 10] = [0x04, 0x00, 0x04, 0x00, 0x17, 0x00, 0x00, 0x00, 0x08, 0x00];
+pub const RHID_PREFIX: [u8; 10] = [0x04, 0x00, 0x04, 0x00, 0x17, 0x00, 0x00, 0x08, 0x00, 0x00];
 /// Activity service, used by the start command that wakes the sensor route.
 pub const SVC_ACTIVITY: u8 = 0x0E;
 /// The 58 byte motion block service sent at the requested interval.
@@ -136,7 +134,7 @@ pub fn rhid_motion_blocks<'a>(
 enum FieldValue<'a> {
     Varint(u64),
     Bytes(&'a [u8]),
-    Fixed(&'a [u8]),
+    Fixed,
 }
 
 fn read_varint(buf: &[u8]) -> Option<(u64, usize)> {
@@ -178,14 +176,14 @@ fn protobuf_fields(mut buf: &[u8]) -> Option<Vec<(u64, FieldValue<'_>)>> {
                 fields.push((field, FieldValue::Bytes(value)));
             }
             5 => {
-                let value = buf.get(..4)?;
+                buf.get(..4)?;
                 buf = buf.get(4..)?;
-                fields.push((field, FieldValue::Fixed(value)));
+                fields.push((field, FieldValue::Fixed));
             }
             1 => {
-                let value = buf.get(..8)?;
+                buf.get(..8)?;
                 buf = buf.get(8..)?;
-                fields.push((field, FieldValue::Fixed(value)));
+                fields.push((field, FieldValue::Fixed));
             }
             _ => return None,
         }
@@ -233,7 +231,7 @@ pub fn motion_blocks(packet: &[u8]) -> Vec<&[u8]> {
                 _ => {}
             }
         }
-        let wanted = matches!(service, Some(0x0E | 0x0F | 0x10));
+        let wanted = matches!(service, Some(0x0E..=0x10));
         if wanted && let Some(bytes) = block.filter(|bytes| bytes.len() >= BLOCK_MIN_LEN) {
             blocks.push(bytes);
         }
@@ -335,4 +333,137 @@ pub fn parse_meta(block: &[u8]) -> Option<BlockMeta> {
         counter,
         sensor_clock,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        DEFAULT_DPS_PER_LSB, RHID_PREFIX, RhidKind, SVC_ACTIVITY, SVC_DEVMOTION6, motion_blocks,
+        parse_block, rhid_motion_blocks, rhid_subpackets, stream_request,
+    };
+
+    fn from_hex(text: &str) -> Vec<u8> {
+        let bytes = text.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len() / 2);
+        let mut index = 0;
+        while index + 1 < bytes.len() {
+            let high = hex_value(bytes[index]);
+            let low = hex_value(bytes[index + 1]);
+            out.push((high << 4) | low);
+            index += 2;
+        }
+        out
+    }
+
+    fn hex_value(byte: u8) -> u8 {
+        match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            b'A'..=b'F' => byte - b'A' + 10,
+            _ => 0,
+        }
+    }
+
+    #[test]
+    fn wx_public_vector() {
+        // Public MousePods vector (tests/test_engine.py::test_wx_public_vector).
+        let packet = from_hex(
+            "04000400170000001000450008ff7f10013a3e08101a3a015021d8c7130d0000030043998d62bb00\
+             0000006cb9a83eb5fc0300020001005e1003d37706fdff000001008d020d035c0034aac63786ff0000",
+        );
+        let blocks = motion_blocks(&packet);
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0][20..26], from_hex("6cb9a83eb5fc")[..]);
+    }
+
+    #[test]
+    fn stream_request_matches_mousepods_stream() {
+        let expected = from_hex("040004001700000010000f000801420b081010021a050110270000");
+        assert_eq!(stream_request(SVC_DEVMOTION6, 10_000, 1), expected);
+    }
+
+    #[test]
+    fn parse_block_reads_documented_offsets() {
+        let mut block = [0_u8; 58];
+        block[0] = 1;
+        block[1..9].copy_from_slice(&7_u64.to_le_bytes());
+        block[10] = 0x43;
+        block[11] = 0x03;
+        block[12..16].copy_from_slice(&900_000_u32.to_le_bytes());
+        block[26..28].copy_from_slice(&100_i16.to_le_bytes());
+        block[28..30].copy_from_slice(&(-200_i16).to_le_bytes());
+        block[38..40].copy_from_slice(&1000_i16.to_le_bytes());
+        block[44..46].copy_from_slice(&10_i16.to_le_bytes());
+        block[46..48].copy_from_slice(&20_i16.to_le_bytes());
+        block[48..50].copy_from_slice(&1000_i16.to_le_bytes());
+        block[50..54].copy_from_slice(&0.5_f32.to_le_bytes());
+        block[54..56].copy_from_slice(&1234_u16.to_le_bytes());
+
+        let sample = parse_block(&block, DEFAULT_DPS_PER_LSB).expect("58 byte block parses");
+        assert_eq!(sample.ts_ns, 7);
+        assert!((sample.gyro_dps.x - 12.2).abs() < 1.0e-9);
+        assert!((sample.gyro_dps.y + 24.4).abs() < 1.0e-9);
+        assert!((sample.accel_ms2.x - 9.81).abs() < 1.0e-9);
+        assert_eq!(sample.gravity.z, 1000.0);
+        let meta = sample.meta.expect("56 byte block carries meta");
+        assert_eq!(meta.flags, 0x43);
+        assert_eq!(meta.motion_state, 0x03);
+        assert_eq!(meta.sensor_clock, 900_000);
+        assert!((meta.motion_energy - 0.5).abs() < 1.0e-6);
+        assert_eq!(meta.counter, 1234);
+    }
+
+    #[test]
+    fn stream_request_builds_activity_wake_command() {
+        // MousePods start_tracking wakes the route with the activity service before devmotion6.
+        let wake = stream_request(SVC_ACTIVITY, 40_000, 1);
+        assert_eq!(wake[10..12], [15_u8, 0]);
+        assert_eq!(wake[17], SVC_ACTIVITY);
+        assert_eq!(wake[23..27], 40_000_u32.to_le_bytes());
+        let stop = stream_request(SVC_ACTIVITY, 0, 2);
+        assert_eq!(stop[23..27], [0_u8; 4]);
+    }
+
+    #[test]
+    fn rhid_host_connect_vector() {
+        // MousePods test_host_connect: generation 5, one empty Connect subpacket for device 0.
+        let packet = from_hex("0400040017000008000008000005000000020000");
+        let subpackets = rhid_subpackets(&packet);
+        assert_eq!(subpackets.len(), 1);
+        assert_eq!(subpackets[0].kind, RhidKind::Connect);
+        assert_eq!(subpackets[0].device, 0);
+        assert_eq!(subpackets[0].payload.len(), 0);
+    }
+
+    #[test]
+    fn rhid_input_carries_motion_block() {
+        let block = [7_u8; 58];
+        let mut payload = vec![0_u8];
+        payload.extend_from_slice(&block);
+        let sub_len = u32::try_from(4 + payload.len()).expect("subpacket fits u32");
+        let header = 7_u32 | (sub_len << 7) | (2_u32 << 17);
+        let mut body = vec![0_u8, 1, 0, 0];
+        body.extend_from_slice(&header.to_le_bytes());
+        body.extend_from_slice(&payload);
+        let mut packet = Vec::new();
+        packet.extend_from_slice(&RHID_PREFIX);
+        let body_len = u16::try_from(body.len()).expect("body fits u16");
+        packet.extend_from_slice(&body_len.to_le_bytes());
+        packet.extend_from_slice(&body);
+
+        let subpackets = rhid_subpackets(&packet);
+        assert_eq!(subpackets.len(), 1);
+        assert_eq!(subpackets[0].kind, RhidKind::InputReport);
+        assert_eq!(subpackets[0].device, 7);
+        let blocks = rhid_motion_blocks(&subpackets, 7);
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0], &block[..]);
+        assert_eq!(rhid_motion_blocks(&subpackets, 3).len(), 0);
+    }
+
+    #[test]
+    fn parse_block_rejects_short_block() {
+        assert!(parse_block(&[0_u8; 49], 0.122).is_none());
+        assert!(parse_block(&[0_u8; 50], 0.122).is_some());
+    }
 }
