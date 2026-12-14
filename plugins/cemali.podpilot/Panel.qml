@@ -343,7 +343,7 @@ Panel {
     open: root.opened
     focusTarget: panel.loadedContent
     contentWidth: panel.fittedContentWidth(Style.space(380))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(560))
 
     content: PanelContent {}
   }
@@ -664,6 +664,7 @@ Panel {
             ToggleRow {
               colors: root.rowColors
               width: parent.width
+              rowName: "headmouse"
               label: Model.LABEL_HEAD_MOUSE
               caption: Model.CAPTION_HEAD_MOUSE
               checked: pods.headmouseEnabled
@@ -714,6 +715,7 @@ Panel {
             ValueRow {
               colors: root.rowColors
               width: parent.width
+              rowName: "head-clicks"
               label: Model.LABEL_TEETH_CLICKS
               value: String(pods.headmouseClicks)
             }
@@ -721,6 +723,7 @@ Panel {
             ValueRow {
               colors: root.rowColors
               width: parent.width
+              rowName: "head-samples"
               label: Model.LABEL_SENSOR_SAMPLES
               value: String(pods.headmouseSamples)
             }

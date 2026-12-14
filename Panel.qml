@@ -627,6 +627,7 @@ Panel {
             ToggleRow {
               colors: root.rowColors
               width: parent.width
+              rowName: "headmouse"
               label: Model.LABEL_HEAD_MOUSE
               caption: Model.CAPTION_HEAD_MOUSE
               checked: pods.headmouseEnabled
@@ -677,6 +678,7 @@ Panel {
             ValueRow {
               colors: root.rowColors
               width: parent.width
+              rowName: "head-clicks"
               label: Model.LABEL_TEETH_CLICKS
               value: String(pods.headmouseClicks)
             }
@@ -684,6 +686,7 @@ Panel {
             ValueRow {
               colors: root.rowColors
               width: parent.width
+              rowName: "head-samples"
               label: Model.LABEL_SENSOR_SAMPLES
               value: String(pods.headmouseSamples)
             }
