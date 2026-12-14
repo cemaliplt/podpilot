@@ -73,13 +73,15 @@ These rules are gates, not guidance: ported code does not merge without them.
   // you may not use this file except in compliance with the License.
   // Derived from MousePods (https://github.com/starman-tech/mousepods)
   // Copyright 2026 Matteo Gaudioso (starman-tech)
+  // Changes to the original Python implementation: Rust port for PodPilot.
   ```
 
 - Every reused MousePods documentation file, finding, or capture (CC BY 4.0)
   carries its attribution with the material itself — an inline header where
   the format allows comments, otherwise an entry in the fixtures manifest
   next to the files (creator, copyright notice, licence reference, warranty
-  disclaimer, source URI, and a "changes made" note).
+  disclaimer, source URI, and a "changes made" note). The canonical
+  manifest location is `crates/fake/fixtures/ATTRIBUTION.md`.
 - New third-party components are recorded in `NOTICE` before their phase
   merges. No AGPL code or dependencies, ever (see scope exclusions above).
 - Dependency licences are checked with `cargo deny check` whenever
