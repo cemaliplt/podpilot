@@ -39,6 +39,8 @@ var CAPTION_HEAD_MOUSE = "Turn your head to move the cursor; click your teeth to
 var LABEL_HEADMOUSE_SENSITIVITY = "Sensitivity"
 var LABEL_TEETH_CLICKS = "Teeth clicks"
 var LABEL_SENSOR_SAMPLES = "Sensor samples"
+var LABEL_PAUSE_WHEN_MIC = "Pause while microphone is on"
+var CAPTION_PAUSE_WHEN_MIC = "The head mouse pauses itself during dictation"
 var LABEL_LEFT = "Left"
 var LABEL_RIGHT = "Right"
 var LABEL_CASE = "Case"
@@ -251,7 +253,7 @@ function parseStatus(raw) {
 
 // Sample input: {"enabled":true,"mouse":{"sensitivity_x":1.5}} -> { ok: true, enabled: true, sensitivityPercent: 150 }.
 function parseHeadmouseConfig(raw) {
-  var out = { ok: false, enabled: false, sensitivityPercent: 100 }
+  var out = { ok: false, enabled: false, sensitivityPercent: 100, pauseWhenMic: true }
   var text = String(raw || "").trim()
   if (text === "") return out
   var parsed
@@ -263,6 +265,7 @@ function parseHeadmouseConfig(raw) {
   if (!parsed || typeof parsed !== "object") return out
   out.ok = true
   out.enabled = parsed.enabled === true
+  out.pauseWhenMic = parsed.pause_mouse_when_mic !== false
   var mouse = parsed.mouse
   if (mouse && typeof mouse === "object" && typeof mouse.sensitivity_x === "number" && isFinite(mouse.sensitivity_x)) {
     out.sensitivityPercent = Math.min(300, Math.max(25, Math.round(mouse.sensitivity_x * 100)))

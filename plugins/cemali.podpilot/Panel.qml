@@ -733,6 +733,16 @@ Panel {
               }
             }
 
+            ToggleRow {
+              colors: root.rowColors
+              width: parent.width
+              rowName: "head-pause-mic"
+              label: Model.LABEL_PAUSE_WHEN_MIC
+              caption: Model.CAPTION_PAUSE_WHEN_MIC
+              checked: pods.headmousePauseWhenMic
+              onToggled: pods.setHeadmousePauseWhenMic(!pods.headmousePauseWhenMic)
+            }
+
             ValueRow {
               colors: root.rowColors
               width: parent.width

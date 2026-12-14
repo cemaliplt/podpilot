@@ -6,8 +6,8 @@ import sys
 
 
 def main(argv):
-    if len(argv) != 4:
-        print("usage: headmouse-config.py <config.json> <0|1> <sensitivity>", file=sys.stderr)
+    if len(argv) not in (4, 5):
+        print("usage: headmouse-config.py <config.json> <0|1> <sensitivity> [pause_when_mic]", file=sys.stderr)
         return 2
     path = argv[1]
     enabled = argv[2] == "1"
@@ -28,6 +28,8 @@ def main(argv):
     except (OSError, ValueError):
         config = {}
     config["enabled"] = enabled
+    if len(argv) == 5:
+        config["pause_mouse_when_mic"] = argv[4] == "1"
     mouse = config.get("mouse")
     if not isinstance(mouse, dict):
         mouse = {}

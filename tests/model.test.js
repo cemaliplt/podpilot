@@ -630,3 +630,19 @@ Deno.test("Model.parseHeadmouseConfig and parseHeadmouseStatus read the head mou
     throw new Error("bad status: unexpected " + JSON.stringify(badStatus))
   }
 })
+
+Deno.test("Model.parseHeadmouseConfig reads pause_mouse_when_mic", () => {
+  const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
+  const Model = new Function(source + "; return { parseHeadmouseConfig }")()
+  const cases = [
+    ["absent defaults to pause", '{"enabled":true}', true],
+    ["explicit false keeps the mouse on", '{"enabled":true,"pause_mouse_when_mic":false}', false],
+    ["explicit true pauses", '{"enabled":true,"pause_mouse_when_mic":true}', true],
+  ]
+  for (const [label, raw, expected] of cases) {
+    const actual = Model.parseHeadmouseConfig(raw)
+    if (actual.pauseWhenMic !== expected) {
+      throw new Error(label + ": expected " + expected + ", got " + actual.pauseWhenMic)
+    }
+  }
+})

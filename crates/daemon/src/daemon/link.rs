@@ -374,6 +374,7 @@ impl Driver {
     /// An audio SDU goes to the tap and nowhere else; a sensor SDU goes to the head mouse; every other packet steps the link machine.
     fn packet(&mut self, sdu: &[u8]) {
         self.session_poll();
+        self.session_mic();
         self.session_due();
         if self.outlets.headmouse.on_packet(sdu) {
             return;
@@ -392,6 +393,7 @@ impl Driver {
     /// The clock's step, then the node's silence check and each stream's count for its stall check.
     fn tick(&mut self) {
         self.session_poll();
+        self.session_mic();
         self.session_due();
         self.step(Event::Tick);
         if self.policy.mic_recording()
@@ -560,6 +562,7 @@ impl Driver {
             self.call(device, call, false, true);
         }
         self.route_effects(effects);
+        self.session_mic();
     }
 
     /// Publishes preferences and state only when each changes.
@@ -706,6 +709,15 @@ impl Driver {
     fn session_poll(&mut self) {
         let now = self.started.elapsed();
         let packets = self.outlets.headmouse.poll_config(now);
+        for packet in packets {
+            self.send(&packet);
+        }
+    }
+
+    fn session_mic(&mut self) {
+        let active = self.policy.mic_recording();
+        let now = self.started.elapsed();
+        let packets = self.outlets.headmouse.set_mic_active(active, now);
         for packet in packets {
             self.send(&packet);
         }

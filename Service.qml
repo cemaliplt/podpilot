@@ -40,6 +40,7 @@ Item {
   property bool headmouseEnabled: false
   property bool headmouseStarted: false
   property int headmouseSensitivityPercent: 100
+  property bool headmousePauseWhenMic: true
   property int headmouseSamples: 0
   property int headmouseClicks: 0
   property int headmouseMovesPx: 0
@@ -304,13 +305,15 @@ Item {
   }
 
   function applyHeadmouseConfig(raw, ok) {
-    const parsed = ok ? Model.parseHeadmouseConfig(raw) : { ok: false, enabled: false, sensitivityPercent: 100 }
+    const parsed = ok ? Model.parseHeadmouseConfig(raw) : { ok: false, enabled: false, sensitivityPercent: 100, pauseWhenMic: true }
     if (parsed.ok) {
       headmouseEnabled = parsed.enabled
       headmouseSensitivityPercent = parsed.sensitivityPercent
+      headmousePauseWhenMic = parsed.pauseWhenMic !== false
     } else {
       headmouseEnabled = false
       headmouseSensitivityPercent = 100
+      headmousePauseWhenMic = true
     }
   }
 
@@ -328,7 +331,8 @@ Item {
       return
     }
     headmouseWriter.command = ["python3", headmouseHelperPath, headmouseConfigPath,
-      headmouseEnabled ? "1" : "0", (headmouseSensitivityPercent / 100).toFixed(2)]
+      headmouseEnabled ? "1" : "0", (headmouseSensitivityPercent / 100).toFixed(2),
+      headmousePauseWhenMic ? "1" : "0"]
     headmouseWriter.running = true
   }
 
@@ -339,6 +343,11 @@ Item {
 
   function setHeadmouseSensitivityPercent(percent) {
     headmouseSensitivityPercent = percent
+    writeHeadmouseConfig()
+  }
+
+  function setHeadmousePauseWhenMic(pause) {
+    headmousePauseWhenMic = pause
     writeHeadmouseConfig()
   }
 

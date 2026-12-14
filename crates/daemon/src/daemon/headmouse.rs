@@ -42,6 +42,7 @@ pub(super) struct HeadmouseConfig {
     pub(super) profile: Profile,
     pub(super) opentrack: OpentrackConfig,
     pub(super) mouse: MouseConfig,
+    pub(super) pause_mouse_when_mic: bool,
 }
 
 impl Default for HeadmouseConfig {
@@ -59,6 +60,7 @@ impl Default for HeadmouseConfig {
             },
             opentrack: OpentrackConfig::default(),
             mouse: MouseConfig::default(),
+            pause_mouse_when_mic: true,
         }
     }
 }
@@ -93,6 +95,12 @@ pub(super) fn load(path: &Path) -> HeadmouseConfig {
         .and_then(serde_json::Value::as_bool)
     {
         config.require_activation = require;
+    }
+    if let Some(pause) = value
+        .get("pause_mouse_when_mic")
+        .and_then(serde_json::Value::as_bool)
+    {
+        config.pause_mouse_when_mic = pause;
     }
     if let Some(profile) = value.get("profile") {
         if let Some(yaw_sign) = profile.get("yaw_sign").and_then(serde_json::Value::as_f64) {
@@ -251,6 +259,7 @@ pub(super) struct HeadmouseSession {
     counters: HeadmouseCounters,
     tracker: Option<HeadTracker>,
     sender: Option<UdpSender>,
+    mic_active: bool,
 }
 
 fn file_stamp(path: &Path) -> Option<(i64, i64)> {
@@ -339,6 +348,7 @@ impl HeadmouseSession {
             counters: HeadmouseCounters::default(),
             tracker: None,
             sender: None,
+            mic_active: false,
         }
     }
 
@@ -370,6 +380,27 @@ impl HeadmouseSession {
         self.sender = None;
         self.enabled_flag.store(false, Ordering::Relaxed);
         stop
+    }
+
+    /// Stops the sensor stream while the microphone records, when the config asks for the pause.
+    pub(super) fn set_mic_active(&mut self, active: bool, now: Duration) -> Vec<Vec<u8>> {
+        if active == self.mic_active {
+            return Vec::new();
+        }
+        self.mic_active = active;
+        if !self.config.pause_mouse_when_mic || self.pointer.is_none() {
+            return Vec::new();
+        }
+        if active {
+            match self.stop_stream() {
+                Some(stop) => vec![stop],
+                None => Vec::new(),
+            }
+        } else if self.channel_open && !self.started && self.wake_at.is_none() {
+            self.on_opened(now)
+        } else {
+            Vec::new()
+        }
     }
 
     fn apply_live_config(&mut self) {
@@ -489,6 +520,9 @@ impl HeadmouseSession {
             self.last_ts_ns = Some(sample.ts_ns);
             let rates = self.engine.step(sample.gyro_dps, sample.gravity, dt_s);
             self.counters.samples = self.counters.samples.wrapping_add(1);
+            if self.counters.samples.wrapping_rem(500) == 0 {
+                self.flush_status();
+            }
             let signs = HeadSigns {
                 pitch: self.config.profile.pitch_sign,
                 roll: self.config.profile.roll_sign,
@@ -675,6 +709,37 @@ mod tests {
             pods_motion::wire::stream_request(pods_motion::wire::SVC_DEVMOTION6, 0, 4)
         );
         assert!(session.on_close().is_none());
+    }
+
+    #[test]
+    fn microphone_starts_and_stops_the_sensor_stream() {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let mut session = session(recorded);
+        drop(session.on_opened(Duration::ZERO));
+        drop(session.due(Duration::from_millis(250)));
+        assert!(session.started);
+        let stopped = session.set_mic_active(true, Duration::from_millis(300));
+        assert_eq!(stopped.len(), 1);
+        assert_eq!(
+            stopped[0],
+            pods_motion::wire::stream_request(pods_motion::wire::SVC_DEVMOTION6, 0, 4)
+        );
+        assert!(!session.started);
+        assert_eq!(
+            session
+                .set_mic_active(true, Duration::from_millis(400))
+                .len(),
+            0
+        );
+        let woken = session.set_mic_active(false, Duration::from_secs(1));
+        assert_eq!(woken.len(), 1);
+        assert_eq!(
+            woken[0],
+            pods_motion::wire::stream_request(pods_motion::wire::SVC_ACTIVITY, 40_000, 5)
+        );
+        let restarted = session.due(Duration::from_millis(1250));
+        assert_eq!(restarted.len(), 2);
+        assert!(session.started);
     }
 
     #[test]
