@@ -74,6 +74,23 @@ fn default_gesture_actions() -> std::collections::HashMap<GestureKind, String> {
     actions
 }
 
+fn parse_gesture_actions(value: &serde_json::Value, config: &mut HeadmouseConfig) {
+    let Some(actions) = value
+        .get("gesture_actions")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return;
+    };
+    for (name, action) in actions {
+        if let (Some(kind), Some(action)) = (
+            gesture_kind_named(name),
+            action.as_str().filter(|a| !a.is_empty() && a.len() <= 64),
+        ) {
+            config.gesture_actions.insert(kind, action.to_string());
+        }
+    }
+}
+
 fn gesture_kind_named(name: &str) -> Option<GestureKind> {
     match name {
         "teeth_click" => Some(GestureKind::TeethClick),
@@ -94,8 +111,20 @@ fn build_gesture_config(config: &HeadmouseConfig) -> GestureConfig {
         require_activation: config.require_activation,
         ..GestureConfig::default()
     };
-    for (kind, action) in &config.gesture_actions {
-        gesture_config.mapping.insert(*kind, action.clone());
+    let kinds = [
+        GestureKind::TeethClick,
+        GestureKind::TeethDouble,
+        GestureKind::Nod,
+        GestureKind::Shake,
+        GestureKind::TiltLeft,
+        GestureKind::TiltRight,
+        GestureKind::LookUp,
+        GestureKind::LookDown,
+    ];
+    for kind in kinds {
+        if let Some(action) = config.gesture_actions.get(&kind) {
+            gesture_config.mapping.insert(kind, action.clone());
+        }
     }
     gesture_config
 }
@@ -160,19 +189,7 @@ pub(super) fn load(path: &Path) -> HeadmouseConfig {
     if let Some(opentrack) = value.get("opentrack") {
         config.opentrack = parse_opentrack(opentrack);
     }
-    if let Some(actions) = value
-        .get("gesture_actions")
-        .and_then(serde_json::Value::as_object)
-    {
-        for (name, action) in actions {
-            if let (Some(kind), Some(action)) = (
-                gesture_kind_named(name),
-                action.as_str().filter(|a| !a.is_empty() && a.len() <= 64),
-            ) {
-                config.gesture_actions.insert(kind, action.to_string());
-            }
-        }
-    }
+    parse_gesture_actions(&value, &mut config);
     if let Some(mouse) = value.get("mouse") {
         let number = |name: &str| {
             mouse
@@ -837,6 +854,11 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::as_conversions,
+        reason = "the pitch sine peak is bounded by construction"
+    )]
     fn nod_does_not_click_by_default() {
         let recorded = Arc::new(Mutex::new(Vec::new()));
         let mut session = session(Arc::clone(&recorded));
@@ -859,8 +881,8 @@ mod tests {
         for _ in 0..100 {
             feed_pitch(&mut session, 0);
         }
-        for step in 0..50 {
-            let wave = (2.0 * std::f64::consts::PI * step as f64 / 50.0).sin();
+        for step in 0..50_i32 {
+            let wave = (2.0 * std::f64::consts::PI * f64::from(step) / 50.0).sin();
             feed_pitch(&mut session, (-120.0 * wave / 0.122) as i16);
         }
         for _ in 0..100 {
