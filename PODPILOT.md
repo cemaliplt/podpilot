@@ -62,6 +62,30 @@ carry per-file derivation headers (Apache-2.0, see `NOTICE`). Every phase
 is reviewed for licence cleanliness before merging: no AGPL code or
 dependencies, every new third-party component recorded in `NOTICE` first.
 
+## Licensing rules for ported code
+
+These rules are gates, not guidance: ported code does not merge without them.
+
+- Every Rust file containing code derived from MousePods starts with:
+
+  ```rust
+  // Licensed under the Apache License, Version 2.0 (the "License");
+  // you may not use this file except in compliance with the License.
+  // Derived from MousePods (https://github.com/starman-tech/mousepods)
+  // Copyright 2026 Matteo Gaudioso (starman-tech)
+  ```
+
+- Every reused MousePods documentation file, finding, or capture (CC BY 4.0)
+  carries its attribution with the material itself — an inline header where
+  the format allows comments, otherwise an entry in the fixtures manifest
+  next to the files (creator, copyright notice, licence reference, warranty
+  disclaimer, source URI, and a "changes made" note).
+- New third-party components are recorded in `NOTICE` before their phase
+  merges. No AGPL code or dependencies, ever (see scope exclusions above).
+- Dependency licences are checked with `cargo deny check` whenever
+  dependencies change; the allow-list in `deny.toml` must not grow an
+  AGPL entry.
+
 ## Licences
 
 Pods parts: MIT (see `LICENSE`). MousePods-derived parts: Apache-2.0

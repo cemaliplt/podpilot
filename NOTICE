@@ -71,12 +71,29 @@ their code is not copied, vendored, or required at runtime:
   * The Windows samples (windows/), including the MS-PL material they
     contain.
 
-Future phases may add further third-party components (for example the
-Proton/Wine game bridge, derived from opentrack under the ISC licence,
-and the MIT KEMAR HRTF measurements, downloaded at runtime rather than
-shipped, for spatial audio). Any such addition must first be recorded
-here with its copyright holder and licence, and its notices must ship
-with the code (Apache-2.0 section 4(d) applies to every redistribution).
+Future components (planned, not yet included)
+-----------------------------------------------
+The following components are planned for later phases. They are recorded
+here in advance so that their attribution is in place before any of their
+code or data lands; until a phase that uses them merges, they are not
+part of this distribution:
+
+  * Proton/Wine head-tracking game bridge (derived from MousePods
+    native/): derived from opentrack (https://github.com/opentrack/opentrack),
+    Copyright (c) Stanislaw Halik and contributors, ISC licence; native
+    clients by Henning Norden. opentrack's npclient originates from
+    linux-track by uglyDwarf (MIT licence), and the FreeTrack protocol
+    types were translated by the FaceTrackNoIR/FreeTrack teams.
+
+  * KEMAR HRTF measurements by Bill Gardner and Keith Martin (MIT Media
+    Lab), MIT licence, in SOFA format from sofacoustics.org — downloaded
+    at runtime on first use, not shipped with PodPilot (the same approach
+    as MousePods). If a future release ever bundles an HRTF file, its
+    MIT notice must ship with it.
+
+Any further third-party addition must first be recorded here with its
+copyright holder and licence, and its notices must ship with the code
+(Apache-2.0 section 4(d) applies to every redistribution).
 
 Trademarks
 ----------

@@ -1,4 +1,4 @@
-> **PodPilot fork:** This repository is [PodPilot](PODPILOT.md) — a downstream fork of Pods (Rust) with MousePods head-tracking features added (head mouse, gestures, spatial audio). Attribution and licences for both upstreams: [NOTICE](NOTICE). Everything below is the upstream Pods README.
+> **PodPilot fork:** Downstream fork of [Pods](https://github.com/superultrainc/pods) (SuperUltra, Inc., Rust) with [MousePods](https://github.com/starman-tech/mousepods) (Matteo Gaudioso) head-tracking features added — head mouse, gestures, spatial audio. See [PODPILOT.md](PODPILOT.md); licences and attribution: [NOTICE](NOTICE). Everything below is the upstream Pods README.
 
 <p align="center">
   <picture>
