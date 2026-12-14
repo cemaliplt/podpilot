@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "cemali.podpilot",
+  "name": "PodPilot",
+  "version": "0.1.0",
+  "author": "cemaliplt",
+  "license": "MIT",
+  "description": "PodPilot in the Omarchy bar: AirPods battery and listening controls, plus the head mouse (teeth click, head gestures and OpenTrack).",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "PodPilot",
+    "description": "AirPods controls and the head mouse in one panel.",
+    "category": "Audio",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "hideWhenDisconnected": true,
+      "showBatteryPercent": false,
+      "ctlPath": ""
+    },
+    "schema": [
+      {
+        "key": "hideWhenDisconnected",
+        "type": "boolean",
+        "label": "Hide the icon when no AirPods are connected",
+        "defaultValue": true
+      },
+      {
+        "key": "showBatteryPercent",
+        "type": "boolean",
+        "label": "Show the battery percentage beside the icon",
+        "description": "The lowest pod, or the headphones, in the bar.",
+        "defaultValue": false
+      },
+      {
+        "key": "ctlPath",
+        "type": "path",
+        "label": "Path to pods-ctl",
+        "description": "Leave empty to find pods-ctl on PATH.",
+        "defaultValue": ""
+      }
+    ]
+  }
+}
