@@ -9,6 +9,7 @@ use pods_gestures::{GestureSample, SensorBuffer};
 use pods_motion::Vec3;
 use pods_motion::engine::{BiasConfig, MotionEngine, Profile};
 use pods_motion::mouse::{HeadMouse, MouseConfig};
+use pods_motion::opentrack::{HeadSigns, HeadTracker, OpentrackConfig, UdpSender};
 use pods_motion::wire::{
     DEFAULT_DPS_PER_LSB, SVC_ACTIVITY, SVC_DEVMOTION6, motion_blocks, parse_block, stream_request,
 };
@@ -35,6 +36,7 @@ pub(super) struct HeadmouseConfig {
     pub(super) click_thresh: f64,
     pub(super) require_activation: bool,
     pub(super) profile: Profile,
+    pub(super) opentrack: OpentrackConfig,
 }
 
 impl Default for HeadmouseConfig {
@@ -50,6 +52,7 @@ impl Default for HeadmouseConfig {
                 pitch_sign: 1.0,
                 roll_sign: 1.0,
             },
+            opentrack: OpentrackConfig::default(),
         }
     }
 }
@@ -105,6 +108,77 @@ pub(super) fn load(path: &Path) -> HeadmouseConfig {
             }
         }
     }
+    if let Some(opentrack) = value.get("opentrack") {
+        config.opentrack = parse_opentrack(opentrack);
+    }
+    config
+}
+
+fn parse_opentrack(value: &serde_json::Value) -> OpentrackConfig {
+    let mut config = OpentrackConfig::default();
+    let bool_field = |name: &str| value.get(name).and_then(serde_json::Value::as_bool);
+    if let Some(enabled) = bool_field("enabled") {
+        config.enabled = enabled;
+    }
+    if let Some(invert) = bool_field("invert_yaw") {
+        config.invert_yaw = invert;
+    }
+    if let Some(invert) = bool_field("invert_pitch") {
+        config.invert_pitch = invert;
+    }
+    if let Some(invert) = bool_field("invert_roll") {
+        config.invert_roll = invert;
+    }
+    if let Some(pause) = bool_field("pause_mouse_when_opentrack") {
+        config.pause_mouse_when_opentrack = pause;
+    }
+    if let Some(drift) = bool_field("drift_correction") {
+        config.drift_correction = drift;
+    }
+    if let Some(host) = value.get("host").and_then(serde_json::Value::as_str) {
+        let host = host.trim();
+        let valid = !host.is_empty()
+            && host.len() <= 253
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '_'));
+        if valid {
+            config.host = host.to_string();
+        }
+    }
+    if let Some(port) = value.get("port").and_then(serde_json::Value::as_u64)
+        && (1..=65535).contains(&port)
+    {
+        config.port = u16::try_from(port).unwrap_or(pods_motion::opentrack::DEFAULT_PORT);
+    }
+    let bounded = |name: &str, low: f64, high: f64| {
+        value
+            .get(name)
+            .and_then(serde_json::Value::as_f64)
+            .filter(|number| number.is_finite())
+            .map(|number| number.clamp(low, high))
+    };
+    if let Some(rate) = bounded("rate_hz", 10.0, 500.0) {
+        config.rate_hz = rate;
+    }
+    if let Some(scale) = bounded("scale_yaw", 0.0, 10.0) {
+        config.scale_yaw = scale;
+    }
+    if let Some(scale) = bounded("scale_pitch", 0.0, 10.0) {
+        config.scale_pitch = scale;
+    }
+    if let Some(scale) = bounded("scale_roll", 0.0, 10.0) {
+        config.scale_roll = scale;
+    }
+    if let Some(smoothing) = bounded("smoothing", 0.0, 1.0) {
+        config.smoothing = smoothing;
+    }
+    if let Some(tau) = bounded("drift_tau_s", 0.2, 60.0) {
+        config.drift_tau_s = tau;
+    }
+    if let Some(autocenter) = bounded("yaw_autocenter_s", 0.0, 600.0) {
+        config.yaw_autocenter_s = autocenter;
+    }
     config
 }
 
@@ -132,6 +206,8 @@ pub(super) struct HeadmouseSession {
     last_ts_ns: Option<u64>,
     last_produced_t_s: Option<f64>,
     counters: HeadmouseCounters,
+    tracker: Option<HeadTracker>,
+    sender: Option<UdpSender>,
 }
 
 impl HeadmouseSession {
@@ -162,6 +238,20 @@ impl HeadmouseSession {
             require_activation: config.require_activation,
             ..GestureConfig::default()
         };
+        let (tracker, sender) = if config.opentrack.enabled {
+            match UdpSender::spawn(&config.opentrack) {
+                Ok(sender) => (
+                    Some(HeadTracker::new(config.opentrack.clone())),
+                    Some(sender),
+                ),
+                Err(error) => {
+                    log(&format!("headmouse: opentrack sender not started: {error}"));
+                    (None, None)
+                }
+            }
+        } else {
+            (None, None)
+        };
         Self {
             engine: MotionEngine::new(BiasConfig::default(), config.profile),
             detector: GestureDetector::new(gesture_config.clone()),
@@ -178,6 +268,8 @@ impl HeadmouseSession {
             last_ts_ns: None,
             last_produced_t_s: None,
             counters: HeadmouseCounters::default(),
+            tracker,
+            sender,
         }
     }
 
@@ -244,6 +336,25 @@ impl HeadmouseSession {
             self.last_ts_ns = Some(sample.ts_ns);
             let rates = self.engine.step(sample.gyro_dps, sample.gravity, dt_s);
             self.counters.samples = self.counters.samples.wrapping_add(1);
+            let signs = HeadSigns {
+                pitch: self.config.profile.pitch_sign,
+                roll: self.config.profile.roll_sign,
+                yaw: self.config.profile.yaw_sign,
+            };
+            let up = self.engine.gravity();
+            let lat = self.config.profile.lat;
+            if let Some(tracker) = &mut self.tracker {
+                let pose = tracker.update(
+                    Vec3::new(rates.yaw, rates.pitch, rates.roll),
+                    dt_s,
+                    up,
+                    Some(lat),
+                    signs,
+                );
+                if let Some(sender) = &self.sender {
+                    sender.set_pose(pose);
+                }
+            }
             let produced = self.buffer.push(GestureSample::new(
                 sample.ts_ns as f64 / 1.0e9,
                 sample.gyro_dps,
@@ -276,7 +387,9 @@ impl HeadmouseSession {
                 self.flush_status();
             }
         }
-        if !self.router.frozen(sample.t_s) {
+        let mouse_paused =
+            self.sender.is_some() && self.config.opentrack.pause_mouse_when_opentrack;
+        if !self.router.frozen(sample.t_s) && !mouse_paused {
             self.mouse.on_rates(sample.rates.x, sample.rates.y, dt_s);
             let (dx, dy) = self.mouse.render(dt_s);
             if dx != 0 || dy != 0 {
@@ -399,6 +512,69 @@ mod tests {
             pods_motion::wire::stream_request(pods_motion::wire::SVC_DEVMOTION6, 0, 4)
         );
         assert!(session.on_close().is_none());
+    }
+
+    #[test]
+    fn opentrack_pose_is_sent_and_the_mouse_pauses() {
+        use pods_motion::opentrack::OpentrackConfig;
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").expect("socket binds");
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .expect("read timeout sets");
+        let port = socket.local_addr().expect("local addr").port();
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let config = HeadmouseConfig {
+            enabled: true,
+            require_activation: false,
+            opentrack: OpentrackConfig {
+                enabled: true,
+                host: "127.0.0.1".to_string(),
+                port,
+                rate_hz: 200.0,
+                smoothing: 0.0,
+                drift_correction: false,
+                pause_mouse_when_opentrack: true,
+                ..OpentrackConfig::default()
+            },
+            ..HeadmouseConfig::default()
+        };
+        let mut session = HeadmouseSession::with_pointer(
+            config,
+            std::env::temp_dir().join("podpilot-headmouse-opentrack-test.json"),
+            ThreadedPointer::spawn(SharedSink {
+                recorded: Arc::clone(&recorded),
+            }),
+        );
+        let mut ts_ns = 1_000_000_000_u64;
+        for _ in 0..100 {
+            let packet = block(ts_ns, 0, 0);
+            assert!(session.on_packet(&packet));
+            ts_ns = ts_ns.wrapping_add(10_000_000);
+        }
+        for _ in 0..50 {
+            let packet = block(ts_ns, 246, 0);
+            assert!(session.on_packet(&packet));
+            ts_ns = ts_ns.wrapping_add(10_000_000);
+        }
+        let mut yaw = 0.0;
+        let mut buffer = [0_u8; 48];
+        for _ in 0..200 {
+            let received = socket.recv(&mut buffer).expect("pose packet arrives");
+            assert_eq!(received, 48);
+            yaw = f64::from_le_bytes(buffer[24..32].try_into().expect("yaw bytes"));
+            if yaw > 10.0 {
+                break;
+            }
+        }
+        assert!(yaw > 10.0, "yaw {yaw}");
+        drop(session);
+        let recorded = recorded.lock().expect("recording lock");
+        assert!(
+            !recorded
+                .iter()
+                .any(|event| matches!(event, OutputEvent::Relative { .. })),
+            "mouse paused while opentrack runs: {recorded:?}"
+        );
     }
 
     #[test]
