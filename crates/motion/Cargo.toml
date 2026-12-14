@@ -1,0 +1,11 @@
+[package]
+name = "pods-motion"
+description = "Head-tracking sensor decoding and motion maths for AirPods"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
