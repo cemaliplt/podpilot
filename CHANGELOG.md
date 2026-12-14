@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased] - PodPilot
+
+PodPilot has no releases yet. This section lists work on the `podpilot`
+branch since the fork; the versions below are the upstream Pods releases
+included in the base.
+
+- Head mouse in the daemon: sensor stream on the AACP link, `pods-motion`
+  engine with calibration profile derivation, `pods-gestures` (teeth
+  click and double click, nod, shake, tilts, look), `pods-uinput` virtual
+  pointer, and OpenTrack UDP pose output. Off by default, and paused
+  during dictation by default (`pause_mouse_when_mic`).
+- Omarchy: head mouse controls in the panel (enable, sensitivity, pause
+  during dictation, teeth click and sample counts), plus the standalone
+  `cemali.podpilot` bar widget under `plugins/cemali.podpilot` with its
+  own icon and pages.
+- Repository: PodPilot README and PODPILOT.md, licence files and
+  attribution (`NOTICE`), and this changelog section.
+
 ## [1.0.8] - 2026-12-14
 
 - Remove the fixed 560 px height cap from the Omarchy bar panel so AirPods

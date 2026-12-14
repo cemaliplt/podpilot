@@ -17,6 +17,10 @@ your changes back through the `pods` client.
 - The panel shows the battery of each bud and the case, with the lid state, or
   of the headphones. Below that come the listening modes this model has, the
   Adaptive noise slider, Conversation Awareness, One-Bud ANC and ear detection.
+- A head mouse section (PodPilot): enable the head mouse, set its
+  sensitivity, choose whether it pauses during dictation, and read the
+  teeth click and sensor sample counts from `headmouse-status.json`. It is
+  off by default.
 - Shell IPC target `pods`: `open` or `show`, `close` or `hide`, `toggle`,
   `refresh`, `noise` (the next listening mode) and `status` (the current one).
 

@@ -1,10 +1,10 @@
 # NixOS and Home Manager
 
-The flake in this repository builds Pods for `x86_64-linux` and
-`aarch64-linux`. Try the package without installing it:
+The flake in this repository builds PodPilot (package name `pods`) for
+`x86_64-linux` and `aarch64-linux`. Try the package without installing it:
 
 ```sh
-nix run github:superultrainc/pods -- --version
+nix run github:cemaliplt/podpilot -- --version
 ```
 
 The flake also provides an overlay with `pkgs.pods`.
@@ -16,7 +16,7 @@ configuration.
 
 ```nix
 # flake.nix inputs
-inputs.pods.url = "github:superultrainc/pods";
+inputs.pods.url = "github:cemaliplt/podpilot";
 
 # Home Manager configuration with inputs passed as a special argument
 imports = [ inputs.pods.homeManagerModules.default ];

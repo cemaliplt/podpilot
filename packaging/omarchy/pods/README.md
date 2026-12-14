@@ -1,5 +1,11 @@
 # The Omarchy recipe for Pods
 
+> Inherited from Pods. PodPilot does not publish a `pods` package to
+> Omarchy's package repository and has no releases for the recipe watch to
+> follow. This folder stays as recipe machinery for a possible future
+> submission; do not submit it as it stands. See
+> [docs/releasing.md](../../../docs/releasing.md).
+
 This folder is the recipe Pods submits to Omarchy's package repository as `pkgbuilds/pods/`. With it
 published, `omarchy pkg add pods` installs the daemon, the `pods` and `pods-ctl` commands and the bar
 widget, and later versions arrive with `omarchy update`.

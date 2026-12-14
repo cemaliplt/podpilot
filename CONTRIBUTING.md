@@ -1,15 +1,18 @@
 # Contributing
 
-Pods has a single Linux daemon, written in Rust, and desktop surfaces for Omarchy,
-GNOME Shell, KDE Plasma 6, and StatusNotifierItem trays. The project lives at
-[superultrainc/pods](https://github.com/superultrainc/pods).
+PodPilot has a single Linux daemon, written in Rust, and desktop surfaces for Omarchy,
+GNOME Shell, KDE Plasma 6, and StatusNotifierItem trays. This repository is
+[cemaliplt/podpilot](https://github.com/cemaliplt/podpilot), a downstream fork of
+[superultrainc/pods](https://github.com/superultrainc/pods); see
+[PODPILOT.md](PODPILOT.md) for scope, status and licensing rules.
 
 - **The desktop UIs.** QML for Omarchy and KDE Plasma 6, GJS for GNOME Shell
   46 through 51, and a built-in StatusNotifierItem/DBusMenu tray. Each is
   strictly a display: it reads state and sends commands, and never talks to
   Bluetooth itself.
 - **The daemon**, under `crates/daemon/`. It owns the AAP control socket,
-  BLE scanning and PipeWire integration, and publishes state over D-Bus and
+  BLE scanning, PipeWire integration and the head mouse session
+  (`crates/daemon/src/daemon/headmouse.rs`), and publishes state over D-Bus and
   `$XDG_STATE_HOME/pods/status.json`.
 
 If a change would have the plugin reach the outside world, it belongs in the
@@ -174,7 +177,7 @@ with the fact rather than with more code:
 - Conventional subject, 60 characters or less: `fix:`, `feat:`, `docs:`,
   `test:`, `chore:`. The body explains why, in two to four lines, not what the
   diff already shows.
-- **Your work keeps your name.** Maintainers merge with GitHub's squash merge,
+- **Your work keeps your name.** The maintainer merges with GitHub's squash merge,
   which credits the pull request's author. If your branch is on a personal
   fork, you may tick "Allow edits from maintainers" so a maintainer can push a
   review fix to it. That is optional.
@@ -184,15 +187,15 @@ with the fact rather than with more code:
 - One concern per PR. Two unrelated fixes from the same author are two PRs.
 - The PR body should carry the reproduction, the fix in a sentence, and what you
   ran to check it.
-- Maintainers publish a release by following [docs/releasing.md](docs/releasing.md).
+- The maintainer publishes a release by following [docs/releasing.md](docs/releasing.md). PodPilot has no releases yet; that document lists the first-release setup that is still missing.
 
 ## How review works here
 
-Every PR is reviewed by a maintainer, and an automated reviewer comments on the
+Every PR is reviewed by the maintainer, and an automated reviewer may comment on the
 diff as well. Expect findings, including on work that is correct.
 
 Each finding ends one of two ways. It is **fixed**, or it is **rebutted** with
-evidence and a maintainer rules on the rebuttal. Rebutting is normal and often
+evidence and the maintainer rules on the rebuttal. Rebutting is normal and often
 the right answer: name the platform fact, show the measurement, or point at the
 line of code the reviewer assumed was missing. Do not change code you believe is
 correct just to close a finding faster, and do not expect a finding to stick just
