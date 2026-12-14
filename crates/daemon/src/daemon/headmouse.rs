@@ -381,11 +381,9 @@ impl HeadmouseSession {
     }
 
     /// When the driver should next wake just to poll the config file.
-    pub(super) fn next_poll_at(&self, now: Duration) -> Option<Duration> {
-        Some(
-            self.last_poll_at
-                .map_or(now, |last| last.saturating_add(CONFIG_POLL_INTERVAL)),
-        )
+    pub(super) fn next_poll_at(&self, now: Duration) -> Duration {
+        self.last_poll_at
+            .map_or(now, |last| last.saturating_add(CONFIG_POLL_INTERVAL))
     }
 
     /// Reloads the config file when it changed; returns packets to send for the transition.
