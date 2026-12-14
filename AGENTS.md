@@ -10,7 +10,8 @@ confidence.
 
 This repository is [cemaliplt/podpilot](https://github.com/cemaliplt/podpilot),
 a downstream fork of [superultrainc/pods](https://github.com/superultrainc/pods);
-the `podpilot` branch is the GitHub default branch and `main` tracks upstream.
+`podpilot` is the only development branch and the GitHub default branch
+(upstream is tracked via the `upstream` remote; there is no fork `main`).
 The Omarchy plugin IDs are `superwhisper.pods` (the panel from a source
 install) and `cemali.podpilot` (the standalone PodPilot widget under
 `plugins/`). See [PODPILOT.md](PODPILOT.md) for scope and status.

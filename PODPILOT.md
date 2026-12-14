@@ -67,10 +67,12 @@ headset HID tracking, the browser extension, and a standalone web UI server
 
 ## Maintenance
 
-`main` tracks upstream Pods for rebasing; PodPilot work lives on this
-`podpilot` branch as additive crates/modules with small integration diffs.
-The GitHub default branch is `podpilot`, so the repository landing page
-shows PodPilot and its README; `main` stays as the upstream mirror.
+PodPilot work lives on this `podpilot` branch, the only development branch
+on the fork, as additive crates/modules with small integration diffs. The
+GitHub default branch is `podpilot`, so the repository landing page shows
+PodPilot and its README. There is no `main` branch on this fork: upstream
+Pods is tracked through the `upstream` remote, and rebases go onto
+`upstream/main`.
 MousePods is tracked as the `mousepods` remote for reference; ported files
 carry per-file derivation headers (Apache-2.0, see `NOTICE`). Every phase
 is reviewed for licence cleanliness before merging: no AGPL code or
