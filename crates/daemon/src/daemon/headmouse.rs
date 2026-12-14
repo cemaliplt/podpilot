@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use pods_gestures::detector::{GestureConfig, GestureDetector};
+use pods_gestures::detector::{GestureConfig, GestureDetector, GestureKind};
 use pods_gestures::router::GestureRouter;
 use pods_gestures::{GestureSample, SensorBuffer};
 use pods_motion::Vec3;
@@ -43,6 +43,7 @@ pub(super) struct HeadmouseConfig {
     pub(super) opentrack: OpentrackConfig,
     pub(super) mouse: MouseConfig,
     pub(super) pause_mouse_when_mic: bool,
+    pub(super) gesture_actions: std::collections::HashMap<GestureKind, String>,
 }
 
 impl Default for HeadmouseConfig {
@@ -61,8 +62,42 @@ impl Default for HeadmouseConfig {
             opentrack: OpentrackConfig::default(),
             mouse: MouseConfig::default(),
             pause_mouse_when_mic: true,
+            gesture_actions: default_gesture_actions(),
         }
     }
+}
+
+fn default_gesture_actions() -> std::collections::HashMap<GestureKind, String> {
+    let mut actions = std::collections::HashMap::new();
+    actions.insert(GestureKind::Nod, "none".to_string());
+    actions.insert(GestureKind::Shake, "none".to_string());
+    actions
+}
+
+fn gesture_kind_named(name: &str) -> Option<GestureKind> {
+    match name {
+        "teeth_click" => Some(GestureKind::TeethClick),
+        "teeth_double" => Some(GestureKind::TeethDouble),
+        "nod" => Some(GestureKind::Nod),
+        "shake" => Some(GestureKind::Shake),
+        "tilt_left" => Some(GestureKind::TiltLeft),
+        "tilt_right" => Some(GestureKind::TiltRight),
+        "look_up" => Some(GestureKind::LookUp),
+        "look_down" => Some(GestureKind::LookDown),
+        _ => None,
+    }
+}
+
+fn build_gesture_config(config: &HeadmouseConfig) -> GestureConfig {
+    let mut gesture_config = GestureConfig {
+        click_thresh: config.click_thresh,
+        require_activation: config.require_activation,
+        ..GestureConfig::default()
+    };
+    for (kind, action) in &config.gesture_actions {
+        gesture_config.mapping.insert(*kind, action.clone());
+    }
+    gesture_config
 }
 
 /// Loads `headmouse.json` beside the state file; a missing or unreadable file leaves the feature off.
@@ -124,6 +159,19 @@ pub(super) fn load(path: &Path) -> HeadmouseConfig {
     }
     if let Some(opentrack) = value.get("opentrack") {
         config.opentrack = parse_opentrack(opentrack);
+    }
+    if let Some(actions) = value
+        .get("gesture_actions")
+        .and_then(serde_json::Value::as_object)
+    {
+        for (name, action) in actions {
+            if let (Some(kind), Some(action)) = (
+                gesture_kind_named(name),
+                action.as_str().filter(|a| !a.is_empty() && a.len() <= 64),
+            ) {
+                config.gesture_actions.insert(kind, action.to_string());
+            }
+        }
     }
     if let Some(mouse) = value.get("mouse") {
         let number = |name: &str| {
@@ -319,11 +367,7 @@ impl HeadmouseSession {
         status_path: PathBuf,
         enabled_flag: Arc<AtomicBool>,
     ) -> Self {
-        let gesture_config = GestureConfig {
-            click_thresh: config.click_thresh,
-            require_activation: config.require_activation,
-            ..GestureConfig::default()
-        };
+        let gesture_config = build_gesture_config(&config);
         let config_mtime = file_stamp(&config_path);
         Self {
             engine: MotionEngine::new(BiasConfig::default(), config.profile),
@@ -406,8 +450,7 @@ impl HeadmouseSession {
     fn apply_live_config(&mut self) {
         self.engine.set_profile(self.config.profile);
         self.detector.set_click_thresh(self.config.click_thresh);
-        self.gesture_config.click_thresh = self.config.click_thresh;
-        self.gesture_config.require_activation = self.config.require_activation;
+        self.gesture_config = build_gesture_config(&self.config);
         self.mouse.set_config(self.config.mouse);
     }
 
@@ -791,6 +834,47 @@ mod tests {
                 .load(std::sync::atomic::Ordering::Relaxed)
         );
         drop(std::fs::remove_file(&config_path));
+    }
+
+    #[test]
+    fn nod_does_not_click_by_default() {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let mut session = session(Arc::clone(&recorded));
+        let mut ts_ns = 1_000_000_000_u64;
+        let mut feed_pitch = |session: &mut HeadmouseSession, raw: i16| {
+            let input = pods_fake::motion::MotionBlockInput {
+                ts_ns,
+                attitude: [0, 0, 0],
+                gyro_raw: [0, raw, 0],
+                accel_raw: [0, 0, 0],
+                gravity_raw: [0, 0, 1000],
+            };
+            let packet = pods_fake::motion::wx_packet(
+                pods_motion::wire::SVC_DEVMOTION6,
+                &pods_fake::motion::encode_block(&input),
+            );
+            assert!(session.on_packet(&packet));
+            ts_ns = ts_ns.wrapping_add(10_000_000);
+        };
+        for _ in 0..100 {
+            feed_pitch(&mut session, 0);
+        }
+        for step in 0..50 {
+            let wave = (2.0 * std::f64::consts::PI * step as f64 / 50.0).sin();
+            feed_pitch(&mut session, (-120.0 * wave / 0.122) as i16);
+        }
+        for _ in 0..100 {
+            feed_pitch(&mut session, 0);
+        }
+        assert_eq!(session.counters.clicks, 0);
+        drop(session);
+        let recorded = recorded.lock().expect("recording lock");
+        assert!(
+            !recorded
+                .iter()
+                .any(|event| matches!(event, OutputEvent::Button { .. })),
+            "nod produced a click: {recorded:?}"
+        );
     }
 
     #[test]
