@@ -98,6 +98,8 @@ mod tests {
             gyro_max_dps: 0.0,
             thr: 0.45,
             interval_s: None,
+            start: None,
+            lobes: None,
             action: None,
             blocked: false,
         }

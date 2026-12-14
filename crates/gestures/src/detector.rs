@@ -4,16 +4,22 @@
 // Copyright 2026 Matteo Gaudioso (starman-tech)
 // Changes to the original Python implementation: Rust port for PodPilot.
 
-//! Teeth click and double click detection with walk, chew and echo suppression.
+//! Teeth click detection with walk, chew and echo suppression, plus head gestures.
 
 use crate::buffer::{GestureSample, count_f64};
 use pods_motion::Vec3;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GestureKind {
     TeethClick,
     TeethDouble,
+    Nod,
+    Shake,
+    TiltLeft,
+    TiltRight,
+    LookUp,
+    LookDown,
 }
 
 impl GestureKind {
@@ -22,6 +28,12 @@ impl GestureKind {
         match self {
             Self::TeethClick => "teeth_click",
             Self::TeethDouble => "teeth_double",
+            Self::Nod => "nod",
+            Self::Shake => "shake",
+            Self::TiltLeft => "tilt_left",
+            Self::TiltRight => "tilt_right",
+            Self::LookUp => "look_up",
+            Self::LookDown => "look_down",
         }
     }
 }
@@ -40,6 +52,8 @@ pub struct GestureEvent {
     pub gyro_max_dps: f64,
     pub thr: f64,
     pub interval_s: Option<f64>,
+    pub start: Option<String>,
+    pub lobes: Option<usize>,
     pub action: Option<String>,
     pub blocked: bool,
 }
@@ -97,6 +111,19 @@ pub struct GestureConfig {
     pub base_tau_s: f64,
     pub look_deg: f64,
     pub tilt_deg: f64,
+    pub lobe_dps: f64,
+    pub nod_deg: f64,
+    pub shake_deg: f64,
+    pub nod_lobes: usize,
+    pub shake_lobes: usize,
+    pub osc_max_s: f64,
+    pub lobe_gap_s: f64,
+    pub dominance: f64,
+    pub tilt_hold_s: f64,
+    pub cross_axis_ratio: f64,
+    pub look_hold_s: f64,
+    pub hold_max_dps: f64,
+    pub refractory_s: f64,
     pub require_activation: bool,
     pub activation: GestureKind,
     pub window_s: f64,
@@ -109,6 +136,12 @@ impl Default for GestureConfig {
         let mut mapping = HashMap::new();
         mapping.insert(GestureKind::TeethClick, "left_click".to_string());
         mapping.insert(GestureKind::TeethDouble, "right_click".to_string());
+        mapping.insert(GestureKind::Nod, "left_click".to_string());
+        mapping.insert(GestureKind::Shake, "right_click".to_string());
+        mapping.insert(GestureKind::TiltLeft, "none".to_string());
+        mapping.insert(GestureKind::TiltRight, "none".to_string());
+        mapping.insert(GestureKind::LookUp, "none".to_string());
+        mapping.insert(GestureKind::LookDown, "none".to_string());
         Self {
             click_hp_hz: 8.0,
             click_thresh: 0.45,
@@ -144,6 +177,19 @@ impl Default for GestureConfig {
             base_tau_s: 8.0,
             look_deg: 15.0,
             tilt_deg: 15.0,
+            lobe_dps: 40.0,
+            nod_deg: 8.0,
+            shake_deg: 10.0,
+            nod_lobes: 2,
+            shake_lobes: 3,
+            osc_max_s: 2.0,
+            lobe_gap_s: 0.4,
+            dominance: 2.0,
+            tilt_hold_s: 0.25,
+            cross_axis_ratio: 1.3,
+            look_hold_s: 0.5,
+            hold_max_dps: 30.0,
+            refractory_s: 0.4,
             require_activation: true,
             activation: GestureKind::TeethDouble,
             window_s: 2.0,
@@ -173,6 +219,22 @@ struct SeqEntry {
     thr: f64,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Lobe {
+    t0_s: f64,
+    t1_s: f64,
+    sign: i32,
+    angle_deg: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LobeRun {
+    t0_s: f64,
+    sign: i32,
+    angle_deg: f64,
+    peak_dps: f64,
+}
+
 #[derive(Debug, Clone)]
 pub struct GestureDetector {
     config: GestureConfig,
@@ -199,6 +261,13 @@ pub struct GestureDetector {
     walk_dec_s: f64,
     ang_deg: [f64; 3],
     base_deg: [f64; 3],
+    lobes: [Vec<Lobe>; 3],
+    last_lobe: [(f64, f64); 3],
+    run: [Option<LobeRun>; 3],
+    energy: VecDeque<(f64, f64, f64, f64)>,
+    hold: HashMap<GestureKind, f64>,
+    latched: HashSet<GestureKind>,
+    last_event_t_s: f64,
     rejected: RejectedCounts,
 }
 
@@ -230,6 +299,13 @@ impl GestureDetector {
             walk_dec_s: 0.0,
             ang_deg: [0.0; 3],
             base_deg: [0.0; 3],
+            lobes: [Vec::new(), Vec::new(), Vec::new()],
+            last_lobe: [(f64::NEG_INFINITY, 0.0); 3],
+            run: [None, None, None],
+            energy: VecDeque::new(),
+            hold: HashMap::new(),
+            latched: HashSet::new(),
+            last_event_t_s: f64::NEG_INFINITY,
             rejected: RejectedCounts::default(),
         };
         detector.reset(None, true);
@@ -263,6 +339,13 @@ impl GestureDetector {
         }
         self.ang_deg = [0.0; 3];
         self.base_deg = [0.0; 3];
+        self.lobes = [Vec::new(), Vec::new(), Vec::new()];
+        self.last_lobe = [(f64::NEG_INFINITY, 0.0); 3];
+        self.run = [None, None, None];
+        self.energy.clear();
+        self.hold.clear();
+        self.latched.clear();
+        self.last_event_t_s = f64::NEG_INFINITY;
     }
 
     #[must_use]
@@ -329,9 +412,9 @@ impl GestureDetector {
             self.big_until_s = t_s + self.config.big_motion_hold_s;
         }
         let suppressed = t_s < self.walk_until_s || t_s < self.big_until_s;
-        let out = self.clicks(t_s, hp, hmag, rmag, suppressed);
+        let mut out = self.clicks(t_s, hp, hmag, rmag, suppressed);
         if dt_s > 0.0 {
-            self.update_angles(dt_s, rates);
+            out.extend(self.head(t_s, dt_s, rates, suppressed));
         }
         out
     }
@@ -352,31 +435,299 @@ impl GestureDetector {
         }
     }
 
-    fn update_angles(&mut self, dt_s: f64, rates: Vec3) {
-        let [yaw_ang, pitch_ang, roll_ang] = &mut self.ang_deg;
-        *yaw_ang += rates.x * dt_s;
-        *pitch_ang += rates.y * dt_s;
-        *roll_ang += rates.z * dt_s;
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one head gesture pass transcribed from the MousePods detector"
+    )]
+    fn head(&mut self, t_s: f64, dt_s: f64, rates: Vec3, suppressed: bool) -> Vec<GestureEvent> {
+        let mut out = Vec::new();
+        self.energy.push_back((
+            t_s,
+            rates.x * rates.x * dt_s,
+            rates.y * rates.y * dt_s,
+            rates.z * rates.z * dt_s,
+        ));
+        while self.energy.front().is_some_and(|front| front.0 < t_s - 2.0) {
+            let _ = self.energy.pop_front();
+        }
+        let [_, mut base_pitch, mut base_roll] = self.base_deg;
+        let [mut ang_yaw, mut ang_pitch, mut ang_roll] = self.ang_deg;
+        ang_yaw += rates.x * dt_s;
+        ang_pitch += rates.y * dt_s;
+        ang_roll += rates.z * dt_s;
         let still = rates.x.abs().max(rates.y.abs()).max(rates.z.abs()) < 15.0;
         if still {
-            let [_, pitch_base, roll_base] = &mut self.base_deg;
-            follow_angle(
-                pitch_ang,
-                pitch_base,
-                self.config.look_deg,
+            let pitch_deviation = (ang_pitch - base_pitch).abs();
+            let pitch_cross = self.cross_axis(1, t_s, pitch_deviation);
+            base_pitch = follow_base(
+                ang_pitch,
+                base_pitch,
+                self.base_tau(pitch_deviation, self.config.look_deg, pitch_cross),
                 dt_s,
-                self.config.base_tau_s,
             );
-            follow_angle(
-                roll_ang,
-                roll_base,
-                self.config.tilt_deg,
+            let roll_deviation = (ang_roll - base_roll).abs();
+            let roll_cross = self.cross_axis(2, t_s, roll_deviation);
+            base_roll = follow_base(
+                ang_roll,
+                base_roll,
+                self.base_tau(roll_deviation, self.config.tilt_deg, roll_cross),
                 dt_s,
-                self.config.base_tau_s,
             );
         }
-        let [yaw_base, ..] = &mut self.base_deg;
-        *yaw_base = *yaw_ang;
+        self.ang_deg = [ang_yaw, ang_pitch, ang_roll];
+        self.base_deg = [ang_yaw, base_pitch, base_roll];
+        for axis in 0..3 {
+            let finished = self.lobe(axis, t_s, dt_s, rate_component(rates, axis));
+            if finished
+                && axis < 2
+                && !suppressed
+                && let Some(event) = self.oscillation(axis, t_s)
+            {
+                out.push(event);
+            }
+        }
+        let rel_pitch = ang_pitch - base_pitch;
+        let rel_roll = ang_roll - base_roll;
+        let holds = [
+            (
+                GestureKind::LookUp,
+                rel_pitch,
+                self.config.look_deg,
+                self.config.look_hold_s,
+                rel_pitch.abs() > rel_roll.abs(),
+                1_usize,
+            ),
+            (
+                GestureKind::LookDown,
+                -rel_pitch,
+                self.config.look_deg,
+                self.config.look_hold_s,
+                rel_pitch.abs() > rel_roll.abs(),
+                1,
+            ),
+            (
+                GestureKind::TiltRight,
+                rel_roll,
+                self.config.tilt_deg,
+                self.config.tilt_hold_s,
+                rel_roll.abs() > rel_pitch.abs(),
+                2,
+            ),
+            (
+                GestureKind::TiltLeft,
+                -rel_roll,
+                self.config.tilt_deg,
+                self.config.tilt_hold_s,
+                rel_roll.abs() > rel_pitch.abs(),
+                2,
+            ),
+        ];
+        for (kind, value, threshold, needed_s, mut dominant, axis) in holds {
+            let relative = if axis == 1 {
+                rel_pitch.abs()
+            } else {
+                rel_roll.abs()
+            };
+            if self.cross_axis(axis, t_s, relative) {
+                dominant = false;
+            }
+            if self.latched.contains(&kind) {
+                if value < 0.5 * threshold {
+                    self.latched.remove(&kind);
+                }
+                continue;
+            }
+            let rate_axis = rate_component(rates, axis).abs();
+            if value >= threshold && dominant && rate_axis < self.config.hold_max_dps && !suppressed
+            {
+                let started = *self.hold.entry(kind).or_insert(t_s);
+                if t_s - started >= needed_s {
+                    self.latched.insert(kind);
+                    self.hold.remove(&kind);
+                    out.push(head_event(
+                        kind,
+                        t_s,
+                        value / (2.0 * threshold),
+                        value,
+                        None,
+                        None,
+                    ));
+                }
+            } else if value < threshold || !dominant || suppressed {
+                self.hold.remove(&kind);
+            }
+        }
+        out
+    }
+
+    fn cross_axis(&self, axis: usize, t_s: f64, deviation: f64) -> bool {
+        for other in 0..3 {
+            if other == axis {
+                continue;
+            }
+            if let Some((end_s, angle)) = self.last_lobe.get(other)
+                && t_s - end_s < 1.0
+                && *angle > self.config.cross_axis_ratio * deviation
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn base_tau(&self, deviation: f64, threshold: f64, cross: bool) -> f64 {
+        if cross {
+            0.3
+        } else if deviation < 0.5 * threshold {
+            1.0
+        } else {
+            self.config.base_tau_s
+        }
+    }
+
+    fn lobe(&mut self, axis: usize, t_s: f64, dt_s: f64, rate: f64) -> bool {
+        let low = 0.25 * self.config.lobe_dps;
+        let sign = if rate > 0.0 { 1 } else { -1 };
+        let current = self.run.get(axis).copied().flatten();
+        match current {
+            Some(run) if rate.abs() < low || sign != run.sign => {
+                self.set_run(axis, None);
+                let mut done = false;
+                if run.peak_dps >= self.config.lobe_dps {
+                    if let Some(lobes) = self.lobes.get_mut(axis) {
+                        lobes.push(Lobe {
+                            t0_s: run.t0_s,
+                            t1_s: t_s,
+                            sign: run.sign,
+                            angle_deg: run.angle_deg.abs(),
+                        });
+                        let cutoff = t_s - self.config.osc_max_s - 0.5;
+                        lobes.retain(|lobe| lobe.t1_s > cutoff);
+                        while lobes.len() > 6 {
+                            lobes.remove(0);
+                        }
+                    }
+                    if let Some(slot) = self.last_lobe.get_mut(axis) {
+                        *slot = (t_s, run.angle_deg.abs());
+                    }
+                    done = true;
+                }
+                if rate.abs() >= low {
+                    self.set_run(
+                        axis,
+                        Some(LobeRun {
+                            t0_s: t_s,
+                            sign,
+                            angle_deg: rate * dt_s,
+                            peak_dps: rate.abs(),
+                        }),
+                    );
+                }
+                done
+            }
+            Some(mut run) => {
+                run.angle_deg += rate * dt_s;
+                run.peak_dps = run.peak_dps.max(rate.abs());
+                self.set_run(axis, Some(run));
+                false
+            }
+            None => {
+                if rate.abs() >= low {
+                    self.set_run(
+                        axis,
+                        Some(LobeRun {
+                            t0_s: t_s,
+                            sign,
+                            angle_deg: rate * dt_s,
+                            peak_dps: rate.abs(),
+                        }),
+                    );
+                }
+                false
+            }
+        }
+    }
+
+    fn set_run(&mut self, axis: usize, run: Option<LobeRun>) {
+        if let Some(slot) = self.run.get_mut(axis) {
+            *slot = run;
+        }
+    }
+
+    fn oscillation(&mut self, axis: usize, t_s: f64) -> Option<GestureEvent> {
+        let (kind, needed, min_deg) = if axis == 0 {
+            (
+                GestureKind::Shake,
+                self.config.shake_lobes,
+                self.config.shake_deg,
+            )
+        } else {
+            (GestureKind::Nod, self.config.nod_lobes, self.config.nod_deg)
+        };
+        let lobes = self.lobes.get(axis)?;
+        if lobes.len() < needed || t_s - self.last_event_t_s < self.config.refractory_s {
+            return None;
+        }
+        let seq: Vec<Lobe> = lobes.iter().skip(lobes.len() - needed).copied().collect();
+        for pair in seq.windows(2) {
+            if let [first, second] = pair
+                && (first.sign == second.sign || second.t0_s - first.t1_s > self.config.lobe_gap_s)
+            {
+                return None;
+            }
+        }
+        if seq.iter().any(|lobe| lobe.angle_deg < min_deg) {
+            return None;
+        }
+        let (first, last) = (seq.first()?, seq.last()?);
+        if last.t1_s - first.t0_s > self.config.osc_max_s {
+            return None;
+        }
+        let mut energy = [0.0_f64; 3];
+        for entry in &self.energy {
+            if entry.0 >= first.t0_s {
+                energy[0] += entry.1;
+                energy[1] += entry.2;
+                energy[2] += entry.3;
+            }
+        }
+        let own = match axis {
+            0 => energy[0],
+            1 => energy[1],
+            _ => energy[2],
+        };
+        let others = [energy[0], energy[1], energy[2]]
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != axis)
+            .map(|(_, value)| *value)
+            .fold(0.0_f64, f64::max);
+        if own < self.config.dominance * others {
+            return None;
+        }
+        self.lobes = [Vec::new(), Vec::new(), Vec::new()];
+        self.last_event_t_s = t_s;
+        let amp = seq
+            .iter()
+            .map(|lobe| lobe.angle_deg)
+            .fold(f64::INFINITY, f64::min);
+        let conf = (amp / (2.0 * min_deg)).min(1.0)
+            * (own / (2.0 * self.config.dominance * others.max(1.0e-9))).min(1.0);
+        let start = if axis == 1 {
+            if first.sign < 0 { "bas" } else { "haut" }
+        } else if first.sign < 0 {
+            "gauche"
+        } else {
+            "droite"
+        };
+        Some(head_event(
+            kind,
+            t_s,
+            conf,
+            amp,
+            Some(start.to_string()),
+            Some(needed),
+        ))
     }
 
     fn update_walk(&mut self, sample: GestureSample, t_s: f64, dt_s: f64) {
@@ -615,6 +966,8 @@ impl GestureDetector {
             gyro_max_dps: entry.gyro_max_dps,
             thr: entry.thr,
             interval_s: None,
+            start: None,
+            lobes: None,
             action: None,
             blocked: false,
         }
@@ -637,6 +990,8 @@ impl GestureDetector {
             gyro_max_dps: first.gyro_max_dps.max(second.gyro_max_dps),
             thr,
             interval_s: Some(interval),
+            start: None,
+            lobes: None,
             action: None,
             blocked: false,
         }
@@ -709,15 +1064,45 @@ fn band_fraction(values: &[f64], fs: f64, lo: f64, hi: f64) -> (f64, f64) {
     (if total > 0.0 { band / total } else { 0.0 }, rms)
 }
 
-fn follow_angle(angle: &mut f64, base: &mut f64, threshold_deg: f64, dt_s: f64, base_tau_s: f64) {
-    let deviation = (*angle - *base).abs();
-    let tau = if deviation < 0.5 * threshold_deg {
-        1.0
-    } else {
-        base_tau_s
-    };
-    let follow = (dt_s / tau).min(1.0);
-    *base += (*angle - *base) * follow;
+fn follow_base(angle: f64, base: f64, tau_s: f64, dt_s: f64) -> f64 {
+    let follow = (dt_s / tau_s).min(1.0);
+    base + (angle - base) * follow
+}
+
+fn rate_component(rates: Vec3, axis: usize) -> f64 {
+    match axis {
+        0 => rates.x,
+        1 => rates.y,
+        _ => rates.z,
+    }
+}
+
+fn head_event(
+    kind: GestureKind,
+    t_s: f64,
+    confidence: f64,
+    peak: f64,
+    start: Option<String>,
+    lobes: Option<usize>,
+) -> GestureEvent {
+    GestureEvent {
+        t_s,
+        kind,
+        confidence: confidence.clamp(0.0, 1.0),
+        peak,
+        axis: String::new(),
+        side: None,
+        vec: Vec3::ZERO,
+        dur_ms: 0.0,
+        gyro_mean_dps: 0.0,
+        gyro_max_dps: 0.0,
+        thr: 0.0,
+        interval_s: None,
+        start,
+        lobes,
+        action: None,
+        blocked: false,
+    }
 }
 
 #[cfg(test)]
@@ -1054,6 +1439,220 @@ mod tests {
         let (events, _, rejected) = synth.events();
         assert!(!types(&events).contains(&GestureKind::TeethClick.name()));
         assert!(rejected.motion >= 1);
+    }
+
+    #[test]
+    fn nod() {
+        let mut synth = Synth::new();
+        synth.still(1.0);
+        synth.add(
+            0.5,
+            |t_s| {
+                Vec3::new(
+                    0.0,
+                    -120.0 * (2.0 * std::f64::consts::PI * t_s / 0.5).sin(),
+                    0.0,
+                )
+            },
+            |_| Vec3::ZERO,
+        );
+        synth.still(1.0);
+        let (events, _, _) = synth.events();
+        assert_eq!(types(&events), ["nod"]);
+        assert_eq!(events[0].start.as_deref(), Some("bas"));
+        let expected = 120.0 * 0.25 * 2.0 / std::f64::consts::PI;
+        assert!(
+            (events[0].peak - expected).abs() < 1.5,
+            "peak {} expected {expected}",
+            events[0].peak
+        );
+    }
+
+    #[test]
+    fn shake() {
+        let mut synth = Synth::new();
+        synth.still(1.0);
+        synth.add(
+            0.6,
+            |t_s| {
+                Vec3::new(
+                    150.0 * (2.0 * std::f64::consts::PI * 2.5 * t_s).sin(),
+                    0.0,
+                    0.0,
+                )
+            },
+            |_| Vec3::ZERO,
+        );
+        synth.still(1.0);
+        let (events, _, _) = synth.events();
+        assert_eq!(types(&events), ["shake"]);
+    }
+
+    #[test]
+    fn shake_needs_three_lobes() {
+        let mut synth = Synth::new();
+        synth.still(1.0);
+        synth.add(
+            0.4,
+            |t_s| {
+                Vec3::new(
+                    150.0 * (2.0 * std::f64::consts::PI * 2.5 * t_s).sin(),
+                    0.0,
+                    0.0,
+                )
+            },
+            |_| Vec3::ZERO,
+        );
+        synth.still(1.0);
+        let (events, _, _) = synth.events();
+        assert_eq!(events.len(), 0);
+    }
+
+    #[test]
+    fn diagonal_motion_not_nod() {
+        let mut synth = Synth::new();
+        synth.still(1.0);
+        synth.add(
+            0.5,
+            |t_s| {
+                let wave = (2.0 * std::f64::consts::PI * t_s / 0.5).sin();
+                Vec3::new(110.0 * wave, -120.0 * wave, 0.0)
+            },
+            |_| Vec3::ZERO,
+        );
+        synth.still(1.0);
+        let (events, _, _) = synth.events();
+        assert!(!types(&events).contains(&GestureKind::Nod.name()));
+    }
+
+    #[test]
+    fn tilt_left_and_right() {
+        for (sign, name) in [(60.0, "tilt_right"), (-60.0, "tilt_left")] {
+            let mut synth = Synth::new();
+            synth.still(1.0);
+            synth.add(0.4, move |_| Vec3::new(0.0, 0.0, sign), |_| Vec3::ZERO);
+            synth.still(0.5);
+            synth.add(0.4, move |_| Vec3::new(0.0, 0.0, -sign), |_| Vec3::ZERO);
+            synth.still(1.0);
+            let (events, _, _) = synth.events();
+            assert_eq!(types(&events), [name], "sign {sign}");
+        }
+    }
+
+    #[test]
+    fn look_up_held() {
+        let mut synth = Synth::new();
+        synth.still(1.0);
+        synth.add(0.4, |_| Vec3::new(0.0, 60.0, 0.0), |_| Vec3::ZERO);
+        synth.still(0.8);
+        synth.add(0.4, |_| Vec3::new(0.0, -60.0, 0.0), |_| Vec3::ZERO);
+        synth.still(1.0);
+        let (events, _, _) = synth.events();
+        assert_eq!(types(&events), ["look_up"]);
+        assert!(events[0].peak > 20.0, "peak {}", events[0].peak);
+    }
+
+    #[test]
+    fn look_down_not_held_long_enough() {
+        let mut synth = Synth::new();
+        synth.still(1.0);
+        synth.add(0.4, |_| Vec3::new(0.0, -60.0, 0.0), |_| Vec3::ZERO);
+        synth.still(0.45);
+        synth.add(0.4, |_| Vec3::new(0.0, 60.0, 0.0), |_| Vec3::ZERO);
+        synth.still(1.0);
+        let (events, _, _) = synth.events();
+        assert_eq!(events.len(), 0);
+    }
+
+    #[test]
+    fn look_down_held() {
+        let mut synth = Synth::new();
+        synth.still(1.0);
+        synth.add(0.4, |_| Vec3::new(0.0, -60.0, 0.0), |_| Vec3::ZERO);
+        synth.still(0.8);
+        synth.add(0.4, |_| Vec3::new(0.0, 60.0, 0.0), |_| Vec3::ZERO);
+        synth.still(1.0);
+        let (events, _, _) = synth.events();
+        assert_eq!(types(&events), ["look_down"]);
+    }
+
+    fn nod_synth() -> Synth {
+        let mut synth = Synth::new();
+        synth.still(1.0);
+        synth.add(
+            0.5,
+            |t_s| {
+                Vec3::new(
+                    0.0,
+                    -120.0 * (2.0 * std::f64::consts::PI * t_s / 0.5).sin(),
+                    0.0,
+                )
+            },
+            |_| Vec3::ZERO,
+        );
+        synth.still(1.0);
+        synth
+    }
+
+    #[test]
+    fn nod_blocked_without_activation() {
+        let synth = nod_synth();
+        let (events, _, _) = synth.events_with(&GestureConfig::default());
+        assert_eq!(types(&events), ["nod"]);
+        assert_eq!(events[0].action, None);
+        assert!(events[0].blocked);
+    }
+
+    #[test]
+    fn double_click_opens_window_for_nod() {
+        let mut synth = Synth::new();
+        synth.still(1.0);
+        synth.click(3.0);
+        synth.still(0.2);
+        synth.click(3.0);
+        synth.still(0.7);
+        synth.add(
+            0.5,
+            |t_s| {
+                Vec3::new(
+                    0.0,
+                    -120.0 * (2.0 * std::f64::consts::PI * t_s / 0.5).sin(),
+                    0.0,
+                )
+            },
+            |_| Vec3::ZERO,
+        );
+        synth.still(1.0);
+        let (events, _, _) = synth.events_with(&GestureConfig::default());
+        assert_eq!(types(&events), ["teeth_double", "nod"]);
+        assert_eq!(events[0].action.as_deref(), Some("activation"));
+        assert_eq!(events[1].action.as_deref(), Some("left_click"));
+    }
+
+    #[test]
+    fn activation_window_expires() {
+        let mut synth = Synth::new();
+        synth.still(1.0);
+        synth.click(3.0);
+        synth.still(0.2);
+        synth.click(3.0);
+        synth.still(2.5);
+        synth.add(
+            0.5,
+            |t_s| {
+                Vec3::new(
+                    0.0,
+                    -120.0 * (2.0 * std::f64::consts::PI * t_s / 0.5).sin(),
+                    0.0,
+                )
+            },
+            |_| Vec3::ZERO,
+        );
+        synth.still(1.0);
+        let (events, _, _) = synth.events_with(&GestureConfig::default());
+        assert_eq!(types(&events), ["teeth_double", "nod"]);
+        assert_eq!(events[1].action, None);
+        assert!(events[1].blocked);
     }
 
     #[test]
