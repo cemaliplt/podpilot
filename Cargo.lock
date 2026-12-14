@@ -446,11 +446,14 @@ name = "pods-fake"
 version = "0.0.0"
 dependencies = [
  "mio",
+ "pods-gestures",
  "pods-mic",
+ "pods-motion",
  "pods-samples",
  "pods-sys",
  "proptest",
  "rustix",
+ "serde_json",
 ]
 
 [[package]]

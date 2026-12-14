@@ -9,6 +9,7 @@
 
 pub mod doap;
 mod model;
+pub mod motion;
 mod serve;
 pub mod uplink;
 

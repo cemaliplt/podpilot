@@ -11,14 +11,17 @@ publish.workspace = true
 
 [dependencies]
 mio = { version = "1.2", default-features = false, features = ["os-ext"] }
+pods-motion.workspace = true
 pods-samples = { path = "../samples" }
 pods-sys.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]
 # Decodes the uplink's units, to prove they are audio.
+pods-gestures = { path = "../gestures" }
 pods-mic = { path = "../mic" }
 proptest.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
