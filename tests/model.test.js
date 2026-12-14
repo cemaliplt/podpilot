@@ -603,3 +603,30 @@ Deno.test("Model.showsEarDetection hides Ear detection for an unknown model", ()
     if (actual !== expected) throw new Error(label + ": expected " + expected + ", got " + actual)
   }
 })
+
+Deno.test("Model.parseHeadmouseConfig and parseHeadmouseStatus read the head mouse files", () => {
+  const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
+  const Model = new Function(source + "; return { parseHeadmouseConfig, parseHeadmouseStatus }")()
+  const configCases = [
+    ["enabled with sensitivity", '{"enabled":true,"mouse":{"sensitivity_x":1.5}}', true, 150],
+    ["disabled without mouse", '{"enabled":false}', false, 100],
+    ["sensitivity clamps high", '{"enabled":true,"mouse":{"sensitivity_x":9}}', true, 300],
+    ["sensitivity clamps low", '{"enabled":true,"mouse":{"sensitivity_x":0.01}}', true, 25],
+    ["not json", "nope", false, 100],
+    ["empty", "", false, 100],
+  ]
+  for (const [label, raw, enabled, percent] of configCases) {
+    const actual = Model.parseHeadmouseConfig(raw)
+    if (actual.enabled !== enabled || actual.sensitivityPercent !== percent) {
+      throw new Error(label + ": expected " + enabled + "/" + percent + ", got " + JSON.stringify(actual))
+    }
+  }
+  const status = Model.parseHeadmouseStatus('{"samples":829,"clicks":1,"moves_px":2806,"started":true}')
+  if (!status.ok || !status.started || status.samples !== 829 || status.clicks !== 1 || status.movesPx !== 2806) {
+    throw new Error("status: unexpected " + JSON.stringify(status))
+  }
+  const badStatus = Model.parseHeadmouseStatus('{"samples":-5,"clicks":"x"}')
+  if (badStatus.samples !== 0 || badStatus.clicks !== 0 || badStatus.started) {
+    throw new Error("bad status: unexpected " + JSON.stringify(badStatus))
+  }
+})

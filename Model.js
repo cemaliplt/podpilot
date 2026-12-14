@@ -34,6 +34,11 @@ var LABEL_CONVERSATION_AWARENESS = "Conversation Awareness"
 var CAPTION_CONVERSATION_AWARENESS = "Lower the volume when you start talking"
 var LABEL_ONE_BUD_ANC = "One-Bud ANC"
 var CAPTION_ONE_BUD_ANC = "Keep noise cancellation on with one pod in"
+var LABEL_HEAD_MOUSE = "Head mouse"
+var CAPTION_HEAD_MOUSE = "Turn your head to move the cursor; click your teeth to click"
+var LABEL_HEADMOUSE_SENSITIVITY = "Sensitivity"
+var LABEL_TEETH_CLICKS = "Teeth clicks"
+var LABEL_SENSOR_SAMPLES = "Sensor samples"
 var LABEL_LEFT = "Left"
 var LABEL_RIGHT = "Right"
 var LABEL_CASE = "Case"
@@ -242,6 +247,47 @@ function parseStatus(raw) {
   var headsetRaw = podFrom(parsed.headset)
   status.headset = { level: headsetRaw.level, charging: headsetRaw.charging }
   return status
+}
+
+// Sample input: {"enabled":true,"mouse":{"sensitivity_x":1.5}} -> { ok: true, enabled: true, sensitivityPercent: 150 }.
+function parseHeadmouseConfig(raw) {
+  var out = { ok: false, enabled: false, sensitivityPercent: 100 }
+  var text = String(raw || "").trim()
+  if (text === "") return out
+  var parsed
+  try {
+    parsed = JSON.parse(text)
+  } catch (e) {
+    return out
+  }
+  if (!parsed || typeof parsed !== "object") return out
+  out.ok = true
+  out.enabled = parsed.enabled === true
+  var mouse = parsed.mouse
+  if (mouse && typeof mouse === "object" && typeof mouse.sensitivity_x === "number" && isFinite(mouse.sensitivity_x)) {
+    out.sensitivityPercent = Math.min(300, Math.max(25, Math.round(mouse.sensitivity_x * 100)))
+  }
+  return out
+}
+
+// Sample input: {"samples":829,"clicks":1,"moves_px":2806,"started":true}.
+function parseHeadmouseStatus(raw) {
+  var out = { ok: false, started: false, samples: 0, clicks: 0, movesPx: 0 }
+  var text = String(raw || "").trim()
+  if (text === "") return out
+  var parsed
+  try {
+    parsed = JSON.parse(text)
+  } catch (e) {
+    return out
+  }
+  if (!parsed || typeof parsed !== "object") return out
+  out.ok = true
+  out.started = parsed.started === true
+  out.samples = Math.max(0, intOr(parsed.samples, 0))
+  out.clicks = Math.max(0, intOr(parsed.clicks, 0))
+  out.movesPx = Math.max(0, intOr(parsed.moves_px, 0))
+  return out
 }
 
 // The mark the panel draws: a headset is the Max whatever else it reports, then the Pro, then the buds.

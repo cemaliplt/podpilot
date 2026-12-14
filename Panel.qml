@@ -67,6 +67,12 @@ Panel {
     sliderFill: inkColor(inks.sliderFill)
   })
 
+  // PanelSlider reads its knob border from its bar argument in Omarchy 4.5.
+  QtObject {
+    id: sliderPalette
+    readonly property color background: Commons.Color.popups.background
+  }
+
   readonly property bool clearBar: bar ? bar.transparent : false
   readonly property var barInks: Contrast.barInks(
     clearBar ? barForeground : Commons.Color.bar.text,
@@ -595,6 +601,91 @@ Panel {
               label: root.earChoices[index].label
               selectedMode: root.earChoice
               onActivated: function (choice) { root.chooseEar(choice) }
+            }
+          }
+        }
+
+        SectionRule {
+          visible: pods.daemonReachable
+        }
+
+        Column {
+          visible: pods.daemonReachable
+          width: parent.width
+          spacing: Style.spacing.xl
+
+          PanelSectionHeader {
+            text: Model.LABEL_HEAD_MOUSE.toUpperCase()
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+          }
+
+          Column {
+            width: parent.width
+            spacing: Style.spacing.md
+
+            ToggleRow {
+              colors: root.rowColors
+              width: parent.width
+              label: Model.LABEL_HEAD_MOUSE
+              caption: Model.CAPTION_HEAD_MOUSE
+              checked: pods.headmouseEnabled
+              onToggled: pods.setHeadmouseEnabled(!pods.headmouseEnabled)
+            }
+
+            Column {
+              width: parent.width
+              spacing: Style.spacing.labelGap
+
+              RowLayout {
+                width: parent.width
+                spacing: Style.spacing.rowGap
+
+                Text {
+                  textFormat: Text.PlainText
+                  Layout.fillWidth: true
+                  text: Model.LABEL_HEADMOUSE_SENSITIVITY
+                  color: root.quiet
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.bodySmall
+                }
+
+                Text {
+                  textFormat: Text.PlainText
+                  text: pods.headmouseSensitivityPercent + "%"
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.bodySmall
+                }
+              }
+
+              PanelSlider {
+                width: parent.width
+                bar: sliderPalette
+                trackColor: root.rowColors.sliderTrack
+                fillColor: root.rowColors.sliderFill
+                knobColor: fillColor
+                minimum: 25
+                maximum: 300
+                step: 25
+                integer: true
+                value: pods.headmouseSensitivityPercent
+                onReleased: function (v) { pods.setHeadmouseSensitivityPercent(v) }
+              }
+            }
+
+            ValueRow {
+              colors: root.rowColors
+              width: parent.width
+              label: Model.LABEL_TEETH_CLICKS
+              value: String(pods.headmouseClicks)
+            }
+
+            ValueRow {
+              colors: root.rowColors
+              width: parent.width
+              label: Model.LABEL_SENSOR_SAMPLES
+              value: String(pods.headmouseSamples)
             }
           }
         }

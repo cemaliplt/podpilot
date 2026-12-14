@@ -37,6 +37,12 @@ Item {
   property var headsetBattery: ({ level: Model.LEVEL_UNKNOWN, charging: false })
   property string lastError: ""
   property string actionStatus: ""
+  property bool headmouseEnabled: false
+  property bool headmouseStarted: false
+  property int headmouseSensitivityPercent: 100
+  property int headmouseSamples: 0
+  property int headmouseClicks: 0
+  property int headmouseMovesPx: 0
 
   readonly property string micCue: hasAirPods ? Model.micCue(mic, micDictation) : ""
   readonly property bool lowBattery: daemonReachable && Model.anyLow(isHeadset, leftPod, rightPod, headsetBattery)
@@ -46,6 +52,9 @@ Item {
     || Quickshell.env("HOME") + "/.local/state"
   readonly property string stateDirectory: stateHome + "/pods"
   readonly property string statePath: stateDirectory + "/status.json"
+  readonly property string headmouseConfigPath: stateDirectory + "/headmouse.json"
+  readonly property string headmouseStatusPath: stateDirectory + "/headmouse-status.json"
+  readonly property string headmouseHelperPath: String(Qt.resolvedUrl("headmouse-config.py")).replace("file://", "")
   readonly property bool hasAirPods: daemonReachable && connected
   // Battery keeps arriving over BLE while the AAP control link is down, so it is not gated on connected.
   readonly property bool hasBattery: daemonReachable
@@ -283,7 +292,115 @@ Item {
     }
   }
 
-  Component.onCompleted: refresh()
+  property bool _rereadHeadmouse: false
+
+  function refreshHeadmouse() {
+    if (headmouseConfigReader.running || headmouseStatusReader.running) {
+      _rereadHeadmouse = true
+      return
+    }
+    headmouseConfigReader.running = true
+    headmouseStatusReader.running = true
+  }
+
+  function applyHeadmouseConfig(raw, ok) {
+    const parsed = ok ? Model.parseHeadmouseConfig(raw) : { ok: false, enabled: false, sensitivityPercent: 100 }
+    if (parsed.ok) {
+      headmouseEnabled = parsed.enabled
+      headmouseSensitivityPercent = parsed.sensitivityPercent
+    } else {
+      headmouseEnabled = false
+      headmouseSensitivityPercent = 100
+    }
+  }
+
+  function applyHeadmouseStatus(raw, ok) {
+    const parsed = ok ? Model.parseHeadmouseStatus(raw) : { ok: false, started: false, samples: 0, clicks: 0, movesPx: 0 }
+    headmouseStarted = parsed.ok && parsed.started
+    headmouseSamples = parsed.ok ? parsed.samples : 0
+    headmouseClicks = parsed.ok ? parsed.clicks : 0
+    headmouseMovesPx = parsed.ok ? parsed.movesPx : 0
+  }
+
+  function writeHeadmouseConfig() {
+    if (headmouseWriter.running) {
+      _rereadHeadmouse = true
+      return
+    }
+    headmouseWriter.command = ["python3", headmouseHelperPath, headmouseConfigPath,
+      headmouseEnabled ? "1" : "0", (headmouseSensitivityPercent / 100).toFixed(2)]
+    headmouseWriter.running = true
+  }
+
+  function setHeadmouseEnabled(enabled) {
+    headmouseEnabled = enabled
+    writeHeadmouseConfig()
+  }
+
+  function setHeadmouseSensitivityPercent(percent) {
+    headmouseSensitivityPercent = percent
+    writeHeadmouseConfig()
+  }
+
+  FileView {
+    path: root.headmouseConfigPath
+    watchChanges: true
+    preload: false
+    printErrors: false
+    onFileChanged: root.refreshHeadmouse()
+  }
+
+  FileView {
+    path: root.headmouseStatusPath
+    watchChanges: true
+    preload: false
+    printErrors: false
+    onFileChanged: root.refreshHeadmouse()
+  }
+
+  Process {
+    id: headmouseConfigReader
+    running: false
+    command: ["head", "-c", "4097", "--", root.headmouseConfigPath]
+    stdout: StdioCollector { id: headmouseConfigOut; waitForEnd: true }
+    onExited: function (exitCode) {
+      root.applyHeadmouseConfig(headmouseConfigOut.text, exitCode === 0)
+      if (root._rereadHeadmouse && !headmouseStatusReader.running) {
+        root._rereadHeadmouse = false
+        root.refreshHeadmouse()
+      }
+    }
+  }
+
+  Process {
+    id: headmouseStatusReader
+    running: false
+    command: ["head", "-c", "4097", "--", root.headmouseStatusPath]
+    stdout: StdioCollector { id: headmouseStatusOut; waitForEnd: true }
+    onExited: function (exitCode) {
+      root.applyHeadmouseStatus(headmouseStatusOut.text, exitCode === 0)
+      if (root._rereadHeadmouse && !headmouseConfigReader.running) {
+        root._rereadHeadmouse = false
+        root.refreshHeadmouse()
+      }
+    }
+  }
+
+  Process {
+    id: headmouseWriter
+    running: false
+    command: []
+    onExited: function (exitCode) {
+      if (exitCode === 0) {
+        root.refreshHeadmouse()
+      } else if (root._rereadHeadmouse) {
+        root._rereadHeadmouse = false
+        root.refreshHeadmouse()
+      }
+    }
+  }
+
+  Component.onCompleted: { refresh(); refreshHeadmouse() }
 
   Process {
     id: commandProcess

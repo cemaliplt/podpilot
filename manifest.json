@@ -5,7 +5,7 @@
   "version": "1.0.8",
   "author": "SuperUltra, Inc.",
   "license": "MIT",
-  "description": "AirPods in the Omarchy bar: per-pod and case battery, listening mode, adaptive noise level, conversation awareness, one-bud ANC and ear detection.",
+  "description": "AirPods in the Omarchy bar: per-pod and case battery, listening mode, adaptive noise level, conversation awareness, one-bud ANC, ear detection and the head mouse.",
   "kinds": [
     "bar-widget"
   ],
