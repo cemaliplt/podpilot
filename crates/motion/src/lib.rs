@@ -12,7 +12,9 @@ pub mod math;
 pub mod mouse;
 pub mod wire;
 
-pub use engine::{BiasConfig, MotionEngine, Profile, Rates};
+pub use engine::{
+    BiasConfig, CalibAccumulator, MotionEngine, Profile, Rates, profile_from_calibration,
+};
 pub use math::Vec3;
 pub use mouse::{HeadMouse, MouseConfig};
 pub use wire::{

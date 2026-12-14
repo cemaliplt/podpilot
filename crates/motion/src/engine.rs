@@ -74,6 +74,75 @@ pub struct Rates {
     pub roll: f64,
 }
 
+/// Integrates one calibration movement in the body frame.
+#[derive(Debug, Clone)]
+pub struct CalibAccumulator {
+    bias: Vec3,
+    up: Vec3,
+    yaw_deg: f64,
+    horiz: Vec3,
+}
+
+impl CalibAccumulator {
+    #[must_use]
+    pub fn new(bias: Vec3, gravity_ref: Vec3) -> Self {
+        Self {
+            bias,
+            up: gravity_ref.normalized(),
+            yaw_deg: 0.0,
+            horiz: Vec3::ZERO,
+        }
+    }
+
+    pub fn add(&mut self, gyro_dps: Vec3, dt_s: f64) {
+        let corrected = gyro_dps - self.bias;
+        self.yaw_deg += corrected.dot(self.up) * dt_s;
+        self.horiz = self.horiz + corrected.reject(self.up).scale(dt_s);
+    }
+
+    #[must_use]
+    pub const fn yaw_deg(&self) -> f64 {
+        self.yaw_deg
+    }
+
+    #[must_use]
+    pub const fn horiz(&self) -> Vec3 {
+        self.horiz
+    }
+
+    #[must_use]
+    pub fn horiz_deg(&self) -> f64 {
+        self.horiz.len()
+    }
+}
+
+/// Builds a profile from the integrated left, up and right calibration movements.
+#[must_use]
+pub fn profile_from_calibration(
+    up: Vec3,
+    yaw_left_integral_deg: f64,
+    up_horiz_integral: Vec3,
+    roll_right_integral: Vec3,
+) -> Profile {
+    let up = up.normalized();
+    let lat = up_horiz_integral.normalized();
+    let fwd = up.cross(lat.reject(up).normalized());
+    Profile {
+        yaw_sign: if yaw_left_integral_deg > 0.0 {
+            -1.0
+        } else {
+            1.0
+        },
+        lat,
+        pitch_sign: 1.0,
+        roll_sign: if roll_right_integral.dot(fwd) > 0.0 {
+            1.0
+        } else {
+            -1.0
+        },
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct MotionEngine {
     bias_config: BiasConfig,
@@ -434,6 +503,46 @@ mod tests {
         assert!(out.yaw.abs() < 1.0, "yaw {}", out.yaw);
         assert!(out.pitch.abs() < 1.0, "pitch {}", out.pitch);
         assert!(out.roll.abs() < 1.0, "roll {}", out.roll);
+    }
+
+    #[test]
+    fn profile_from_simulated_calibration_gestures() {
+        use super::{CalibAccumulator, profile_from_calibration};
+        let mut rng = Rng(5);
+        for _ in 0..20 {
+            let rotation = random_orientation(&mut rng);
+            let up_body = mat_t_vec(rotation, UP_W);
+            let bias = Vec3::new(
+                rng.uniform(-5.0, 5.0),
+                rng.uniform(-5.0, 5.0),
+                rng.uniform(-5.0, 5.0),
+            );
+            let integrate = |world_rate: Vec3| {
+                let mut acc = CalibAccumulator::new(bias, up_body);
+                for _ in 0..60 {
+                    let measured = mat_t_vec(rotation, world_rate) + bias;
+                    acc.add(measured, DT_S);
+                }
+                acc
+            };
+            let left = integrate(UP_W.scale(50.0));
+            let up = integrate(LAT_W.scale(-40.0));
+            let right_roll = integrate(FWD_W.scale(40.0));
+            let profile =
+                profile_from_calibration(up_body, left.yaw_deg(), up.horiz(), right_roll.horiz());
+            let mut engine = MotionEngine::new(BiasConfig::default(), profile);
+            let gravity_body = up_body.scale(1000.0);
+            let mut rates = |world_rate: Vec3| {
+                let mut out = Rates::default();
+                for _ in 0..10 {
+                    out = engine.step(mat_t_vec(rotation, world_rate), gravity_body, DT_S);
+                }
+                out
+            };
+            assert!(rates(UP_W.scale(30.0)).yaw < -25.0);
+            assert!(rates(LAT_W.scale(-30.0)).pitch > 25.0);
+            assert!(rates(FWD_W.scale(30.0)).roll > 25.0);
+        }
     }
 
     #[test]
