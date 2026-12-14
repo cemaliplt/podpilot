@@ -1,0 +1,85 @@
+PodPilot
+========
+
+PodPilot is a downstream fork that merges two open-source projects into a
+single application:
+
+  1. Pods (the base application, written in Rust), and
+  2. MousePods head-tracking features, ported on top of Pods.
+
+This file records the copyright holders and licences of everything PodPilot
+is built from. It is an attribution record written by the maintainers, not
+legal advice.
+
+Base application: Pods
+--------------------------
+Copyright (c) 2026 SuperUltra, Inc.
+https://github.com/superultrainc/pods
+
+Pods is licensed under the MIT License; see the LICENSE file in this
+repository. Pods itself credits the LibrePods protocol work (see its
+README). All unmodified Pods code remains under its original licence and
+copyright.
+
+Head-tracking features: MousePods
+-----------------------------------
+Copyright 2026 Matteo Gaudioso (starman-tech)
+https://github.com/starman-tech/mousepods
+
+MousePods includes software and research developed by Matteo Gaudioso:
+the first public documentation of how AirPods (3rd generation) expose
+their motion sensors through Apple RemoteHID (HID over AACP), and the
+MousePods Linux head mouse built on it.
+
+Licensing of the MousePods material reused here:
+
+  * Source code ............................ Apache License 2.0
+                                             (see LICENSE-APACHE-2.0)
+  * Documentation, findings, captures ...... Creative Commons
+                                             Attribution 4.0 International
+                                             (see LICENSE-CC-BY-4.0.txt)
+
+Under Apache-2.0 section 4(d) this NOTICE keeps the attribution text
+above. Under CC BY 4.0, reused findings credit "Matteo Gaudioso
+(starman-tech), MousePods", link to the repository above, and note that
+changes were made (the findings are implemented in Rust inside PodPilot;
+see PODPILOT.md for the list of ported parts).
+
+Portions ported from MousePods carry a per-file header identifying them
+as derived work under Apache-2.0. Changes to those portions, relative to
+the Python originals, are the Rust ports described in PODPILOT.md.
+
+PodPilot's own additions
+---------------------------
+Copyright (c) 2026 Cem Ali Polat (cemaliplt), except where a file states
+otherwise. Original PodPilot additions are licensed under the MIT
+License (see LICENSE), unless a file states otherwise; portions derived
+from MousePods remain under Apache-2.0 as described above.
+
+Components deliberately NOT included
+--------------------------------------
+The following MousePods components are excluded from PodPilot entirely —
+their code is not copied, vendored, or required at runtime:
+
+  * The Garmin watch module (garmin/) and its optional dependency
+    garmin-ble (AGPL-3.0-only). No garmin-ble code is included in this
+    distribution, and PodPilot carries no AGPL obligations.
+  * Silent speech recognition (silent_speech.py).
+  * Android headset HID head-tracking (hid_headtracker.py), including
+    the SonyTrackerLinux-derived material it references.
+  * The browser extension (browser-extension/).
+  * The Windows samples (windows/), including the MS-PL material they
+    contain.
+
+Future phases may add further third-party components (for example the
+Proton/Wine game bridge, derived from opentrack under the ISC licence,
+and the MIT KEMAR HRTF measurements, downloaded at runtime rather than
+shipped, for spatial audio). Any such addition must first be recorded
+here with its copyright holder and licence, and its notices must ship
+with the code (Apache-2.0 section 4(d) applies to every redistribution).
+
+Trademarks
+----------
+AirPods is a trademark of Apple Inc. Garmin, quatix and Connect IQ are
+trademarks of Garmin Ltd. PodPilot is not affiliated with Apple Inc. or
+Garmin Ltd.
