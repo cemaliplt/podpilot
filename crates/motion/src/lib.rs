@@ -10,6 +10,7 @@ pub mod engine;
 pub mod filter;
 pub mod math;
 pub mod mouse;
+pub mod opentrack;
 pub mod wire;
 
 pub use engine::{
@@ -17,6 +18,7 @@ pub use engine::{
 };
 pub use math::Vec3;
 pub use mouse::{HeadMouse, MouseConfig};
+pub use opentrack::{HeadSigns, HeadTracker, OpentrackConfig, UdpSender, encode_pose};
 pub use wire::{
     BlockMeta, ImuSample, SVC_ACTIVITY, SVC_DEVMOTION6, WX_PREFIX, motion_blocks, parse_block,
     stream_request,

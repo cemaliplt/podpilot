@@ -191,6 +191,16 @@ impl MotionEngine {
         self.bias_ok
     }
 
+    #[must_use]
+    pub const fn gravity(&self) -> Option<Vec3> {
+        self.gravity
+    }
+
+    #[must_use]
+    pub const fn lat(&self) -> Vec3 {
+        self.lat
+    }
+
     /// `gyro_dps` is body frame, `gravity` is raw (~1000 = 1 g) in body frame.
     pub fn step(&mut self, gyro_dps: Vec3, gravity: Vec3, dt_s: f64) -> Rates {
         if gravity.len() > GRAVITY_MIN_LEN {
