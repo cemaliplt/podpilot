@@ -235,7 +235,7 @@ fn headmouse_wakes_the_sensor_moves_and_clicks_on_a_teeth_spike() {
         let hub = Hub::new(link.clone(), State::default());
         let (requests, _unread) = mpsc::channel(REQUEST_QUEUE);
         let mut outlets = unread_outlets();
-        outlets.headmouse = Some(session);
+        outlets.headmouse = session;
         let mut driver = Driver::new(hub, link, requests, refusing(), outlets, None);
         let (control, end) = pair();
         driver.take(Input::Opened(device(), control));

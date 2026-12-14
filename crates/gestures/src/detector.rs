@@ -358,6 +358,10 @@ impl GestureDetector {
         &self.config
     }
 
+    pub fn set_click_thresh(&mut self, click_thresh: f64) {
+        self.config.click_thresh = click_thresh;
+    }
+
     #[must_use]
     pub const fn last_spike(&self) -> Option<LastSpike> {
         self.last_spike

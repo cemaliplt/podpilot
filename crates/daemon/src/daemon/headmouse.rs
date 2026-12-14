@@ -1,6 +1,9 @@
 //! Head mouse session: sensor stream on the control channel, teeth clicks and relative moves out.
 
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use pods_gestures::detector::{GestureConfig, GestureDetector};
@@ -37,6 +40,7 @@ pub(super) struct HeadmouseConfig {
     pub(super) require_activation: bool,
     pub(super) profile: Profile,
     pub(super) opentrack: OpentrackConfig,
+    pub(super) mouse: MouseConfig,
 }
 
 impl Default for HeadmouseConfig {
@@ -53,6 +57,7 @@ impl Default for HeadmouseConfig {
                 roll_sign: 1.0,
             },
             opentrack: OpentrackConfig::default(),
+            mouse: MouseConfig::default(),
         }
     }
 }
@@ -110,6 +115,38 @@ pub(super) fn load(path: &Path) -> HeadmouseConfig {
     }
     if let Some(opentrack) = value.get("opentrack") {
         config.opentrack = parse_opentrack(opentrack);
+    }
+    if let Some(mouse) = value.get("mouse") {
+        let number = |name: &str| {
+            mouse
+                .get(name)
+                .and_then(serde_json::Value::as_f64)
+                .filter(|number| number.is_finite())
+        };
+        if let Some(v) = number("sensitivity_x") {
+            config.mouse.sensitivity_x = v;
+        }
+        if let Some(v) = number("sensitivity_y") {
+            config.mouse.sensitivity_y = v;
+        }
+        if let Some(v) = number("px_per_deg") {
+            config.mouse.px_per_deg = v;
+        }
+        if let Some(v) = number("acceleration") {
+            config.mouse.acceleration = v;
+        }
+        if let Some(v) = number("rate_deadzone_dps") {
+            config.mouse.rate_deadzone_dps = v;
+        }
+        if let Some(v) = number("smoothing") {
+            config.mouse.smoothing = v.clamp(0.0, 1.0);
+        }
+        if let Some(v) = mouse.get("invert_x").and_then(serde_json::Value::as_bool) {
+            config.mouse.invert_x = v;
+        }
+        if let Some(v) = mouse.get("invert_y").and_then(serde_json::Value::as_bool) {
+            config.mouse.invert_y = v;
+        }
     }
     config
 }
@@ -193,8 +230,11 @@ pub(super) struct HeadmouseCounters {
 pub(super) struct HeadmouseSession {
     config: HeadmouseConfig,
     gesture_config: GestureConfig,
+    config_path: PathBuf,
+    config_mtime: Option<(i64, i64)>,
     status_path: PathBuf,
-    pointer: ThreadedPointer,
+    pointer: Option<ThreadedPointer>,
+    enabled_flag: Arc<AtomicBool>,
     engine: MotionEngine,
     buffer: SensorBuffer,
     detector: GestureDetector,
@@ -203,6 +243,7 @@ pub(super) struct HeadmouseSession {
     seq: u8,
     wake_at: Option<Duration>,
     started: bool,
+    channel_open: bool,
     last_ts_ns: Option<u64>,
     last_produced_t_s: Option<f64>,
     counters: HeadmouseCounters,
@@ -210,72 +251,165 @@ pub(super) struct HeadmouseSession {
     sender: Option<UdpSender>,
 }
 
+fn file_stamp(path: &Path) -> Option<(i64, i64)> {
+    std::fs::metadata(path)
+        .ok()
+        .map(|metadata| (metadata.mtime(), metadata.mtime_nsec()))
+}
+
+fn opentrack_parts(config: &HeadmouseConfig) -> (Option<HeadTracker>, Option<UdpSender>) {
+    if !config.opentrack.enabled {
+        return (None, None);
+    }
+    match UdpSender::spawn(&config.opentrack) {
+        Ok(sender) => (
+            Some(HeadTracker::new(config.opentrack.clone())),
+            Some(sender),
+        ),
+        Err(error) => {
+            log(&format!("headmouse: opentrack sender not started: {error}"));
+            (None, None)
+        }
+    }
+}
+
 impl HeadmouseSession {
-    pub(super) fn new(config: HeadmouseConfig, status_path: PathBuf) -> Option<Self> {
-        let device = match UinputDevice::new("PodPilot Mouse", 0x05AC, 0x2013) {
-            Ok(device) => device,
-            Err(error) => {
-                log(&format!(
-                    "headmouse: cannot open the virtual mouse: {error}"
-                ));
-                return None;
-            }
-        };
-        Some(Self::with_pointer(
-            config,
-            status_path,
-            ThreadedPointer::spawn(device),
-        ))
+    pub(super) fn new(
+        config: HeadmouseConfig,
+        config_path: PathBuf,
+        status_path: PathBuf,
+        enabled_flag: Arc<AtomicBool>,
+    ) -> Self {
+        let mut session = Self::base(config, config_path, status_path, enabled_flag);
+        if session.config.enabled {
+            session.activate();
+        }
+        session
     }
 
+    #[cfg(test)]
     pub(super) fn with_pointer(
         config: HeadmouseConfig,
         status_path: PathBuf,
         pointer: ThreadedPointer,
+    ) -> Self {
+        let enabled_flag = Arc::new(AtomicBool::new(config.enabled));
+        let mut session = Self::base(config, PathBuf::new(), status_path, enabled_flag);
+        let (tracker, sender) = opentrack_parts(&session.config);
+        session.tracker = tracker;
+        session.sender = sender;
+        session.pointer = Some(pointer);
+        session
+    }
+
+    fn base(
+        config: HeadmouseConfig,
+        config_path: PathBuf,
+        status_path: PathBuf,
+        enabled_flag: Arc<AtomicBool>,
     ) -> Self {
         let gesture_config = GestureConfig {
             click_thresh: config.click_thresh,
             require_activation: config.require_activation,
             ..GestureConfig::default()
         };
-        let (tracker, sender) = if config.opentrack.enabled {
-            match UdpSender::spawn(&config.opentrack) {
-                Ok(sender) => (
-                    Some(HeadTracker::new(config.opentrack.clone())),
-                    Some(sender),
-                ),
-                Err(error) => {
-                    log(&format!("headmouse: opentrack sender not started: {error}"));
-                    (None, None)
-                }
-            }
-        } else {
-            (None, None)
-        };
+        let config_mtime = file_stamp(&config_path);
         Self {
             engine: MotionEngine::new(BiasConfig::default(), config.profile),
             detector: GestureDetector::new(gesture_config.clone()),
-            mouse: HeadMouse::new(MouseConfig::default()),
+            mouse: HeadMouse::new(config.mouse),
+            config_mtime,
             config,
             gesture_config,
+            config_path,
             status_path,
-            pointer,
+            enabled_flag,
+            pointer: None,
             buffer: SensorBuffer::new(0.03),
             router: GestureRouter::new(),
             seq: 0,
             wake_at: None,
             started: false,
+            channel_open: false,
             last_ts_ns: None,
             last_produced_t_s: None,
             counters: HeadmouseCounters::default(),
-            tracker,
-            sender,
+            tracker: None,
+            sender: None,
         }
+    }
+
+    fn activate(&mut self) -> bool {
+        if self.pointer.is_some() {
+            return true;
+        }
+        let device = match UinputDevice::new("PodPilot Mouse", 0x05AC, 0x2013) {
+            Ok(device) => device,
+            Err(error) => {
+                log(&format!(
+                    "headmouse: cannot open the virtual mouse: {error}"
+                ));
+                return false;
+            }
+        };
+        self.pointer = Some(ThreadedPointer::spawn(device));
+        let (tracker, sender) = opentrack_parts(&self.config);
+        self.tracker = tracker;
+        self.sender = sender;
+        self.enabled_flag.store(true, Ordering::Relaxed);
+        true
+    }
+
+    fn deactivate(&mut self) -> Option<Vec<u8>> {
+        let stop = self.on_close();
+        self.pointer = None;
+        self.tracker = None;
+        self.sender = None;
+        self.enabled_flag.store(false, Ordering::Relaxed);
+        stop
+    }
+
+    fn apply_live_config(&mut self) {
+        self.engine.set_profile(self.config.profile);
+        self.detector.set_click_thresh(self.config.click_thresh);
+        self.gesture_config.click_thresh = self.config.click_thresh;
+        self.gesture_config.require_activation = self.config.require_activation;
+        self.mouse.set_config(self.config.mouse);
+    }
+
+    /// Reloads the config file when it changed; returns packets to send for the transition.
+    pub(super) fn poll_config(&mut self, now: Duration) -> Vec<Vec<u8>> {
+        let mtime = file_stamp(&self.config_path);
+        if mtime == self.config_mtime {
+            return Vec::new();
+        }
+        self.config_mtime = mtime;
+        let new_config = load(&self.config_path);
+        let mut packets = Vec::new();
+        if !new_config.enabled {
+            if self.pointer.is_some()
+                && let Some(stop) = self.deactivate()
+            {
+                packets.push(stop);
+            }
+            self.config = new_config;
+            return packets;
+        }
+        self.config = new_config;
+        if self.pointer.is_none() && !self.activate() {
+            return packets;
+        }
+        self.apply_live_config();
+        if self.channel_open && !self.started && self.wake_at.is_none() {
+            packets.extend(self.on_opened(now));
+        }
+        packets
     }
 
     /// The wake packet for the sensor route, sent as the channel opens.
     pub(super) fn on_opened(&mut self, now: Duration) -> Vec<Vec<u8>> {
-        if self.started || self.wake_at.is_some() {
+        self.channel_open = true;
+        if self.pointer.is_none() || self.started || self.wake_at.is_some() {
             return Vec::new();
         }
         self.wake_at = Some(now);
@@ -303,6 +437,7 @@ impl HeadmouseSession {
     }
 
     pub(super) fn on_close(&mut self) -> Option<Vec<u8>> {
+        self.channel_open = false;
         self.wake_at = None;
         if self.started {
             self.started = false;
@@ -313,6 +448,7 @@ impl HeadmouseSession {
     }
 
     pub(super) fn on_ended(&mut self) {
+        self.channel_open = false;
         self.wake_at = None;
         self.started = false;
     }
@@ -324,6 +460,9 @@ impl HeadmouseSession {
         reason = "sensor timestamps convert to seconds for the buffer clock"
     )]
     pub(super) fn on_packet(&mut self, sdu: &[u8]) -> bool {
+        if self.pointer.is_none() {
+            return false;
+        }
         let blocks = motion_blocks(sdu);
         if blocks.is_empty() {
             return false;
@@ -379,8 +518,16 @@ impl HeadmouseSession {
             if let Some(action) = self.router.route(&mut event, &self.gesture_config) {
                 self.counters.clicks = self.counters.clicks.wrapping_add(1);
                 match action.as_str() {
-                    "left_click" => self.pointer.click(MouseButton::Left),
-                    "right_click" => self.pointer.click(MouseButton::Right),
+                    "left_click" => {
+                        if let Some(pointer) = &self.pointer {
+                            pointer.click(MouseButton::Left);
+                        }
+                    }
+                    "right_click" => {
+                        if let Some(pointer) = &self.pointer {
+                            pointer.click(MouseButton::Right);
+                        }
+                    }
                     _ => {}
                 }
                 log(&format!("headmouse: {} -> {action}", event.kind.name()));
@@ -392,8 +539,10 @@ impl HeadmouseSession {
         if !self.router.frozen(sample.t_s) && !mouse_paused {
             self.mouse.on_rates(sample.rates.x, sample.rates.y, dt_s);
             let (dx, dy) = self.mouse.render(dt_s);
-            if dx != 0 || dy != 0 {
-                self.pointer.move_rel(dx, dy);
+            if (dx != 0 || dy != 0)
+                && let Some(pointer) = &self.pointer
+            {
+                pointer.move_rel(dx, dy);
                 let step =
                     u64::from(dx.unsigned_abs()).saturating_add(u64::from(dy.unsigned_abs()));
                 self.counters.moves_px = self.counters.moves_px.wrapping_add(step);
@@ -512,6 +661,55 @@ mod tests {
             pods_motion::wire::stream_request(pods_motion::wire::SVC_DEVMOTION6, 0, 4)
         );
         assert!(session.on_close().is_none());
+    }
+
+    #[test]
+    fn config_file_changes_apply_on_poll() {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let config_path = std::env::temp_dir().join("podpilot-headmouse-reload-test.json");
+        std::fs::write(&config_path, "{\"enabled\":false}").expect("config writes");
+        let config = HeadmouseConfig {
+            enabled: false,
+            ..HeadmouseConfig::default()
+        };
+        let mut session = HeadmouseSession::with_pointer(
+            config,
+            std::env::temp_dir().join("podpilot-headmouse-reload-status.json"),
+            ThreadedPointer::spawn(SharedSink {
+                recorded: Arc::clone(&recorded),
+            }),
+        );
+        session.config_path = config_path.clone();
+        session.config_mtime = super::file_stamp(&config_path);
+        assert!(session.pointer.is_some());
+        assert!(
+            !session
+                .enabled_flag
+                .load(std::sync::atomic::Ordering::Relaxed)
+        );
+
+        std::fs::write(
+            &config_path,
+            "{\"enabled\":true,\"click_thresh\":0.9,\"mouse\":{\"sensitivity_x\":2.5}}",
+        )
+        .expect("config writes");
+        let packets = session.poll_config(Duration::ZERO);
+        assert_eq!(packets.len(), 0);
+        assert!(session.config.enabled);
+        assert!((session.detector.config().click_thresh - 0.9).abs() < 1.0e-9);
+        assert!((session.config.mouse.sensitivity_x - 2.5).abs() < 1.0e-9);
+
+        std::fs::write(&config_path, "{\"enabled\":false}").expect("config writes");
+        let packets = session.poll_config(Duration::ZERO);
+        assert_eq!(packets.len(), 0);
+        assert!(!session.config.enabled);
+        assert!(session.pointer.is_none());
+        assert!(
+            !session
+                .enabled_flag
+                .load(std::sync::atomic::Ordering::Relaxed)
+        );
+        drop(std::fs::remove_file(&config_path));
     }
 
     #[test]

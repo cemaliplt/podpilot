@@ -58,7 +58,12 @@ pub(in crate::daemon) fn unread_outlets() -> Outlets {
         dictation: dictation::Outlet::new(refusing()),
         sleep_bus: watch::channel(None).1,
         tap: crate::daemon::mic::Tap::new(),
-        headmouse: None,
+        headmouse: crate::daemon::headmouse::HeadmouseSession::new(
+            crate::daemon::headmouse::HeadmouseConfig::default(),
+            std::path::PathBuf::new(),
+            std::path::PathBuf::new(),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        ),
     }
 }
 

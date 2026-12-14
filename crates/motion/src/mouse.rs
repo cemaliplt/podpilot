@@ -70,6 +70,12 @@ impl HeadMouse {
         }
     }
 
+    pub fn set_config(&mut self, config: MouseConfig) {
+        self.yaw_filter = OneEuroFilter::for_smoothing(config.smoothing);
+        self.pitch_filter = OneEuroFilter::for_smoothing(config.smoothing);
+        self.config = config;
+    }
+
     /// Sets the cursor velocity from yaw and pitch rates; call `render` once per sample.
     pub fn on_rates(&mut self, yaw_deg_s: f64, pitch_deg_s: f64, dt_s: f64) {
         let yaw = self.yaw_filter.filter(yaw_deg_s, dt_s);

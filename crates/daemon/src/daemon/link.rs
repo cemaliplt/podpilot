@@ -135,8 +135,8 @@ pub(super) struct Outlets {
     pub(super) sleep_bus: sleep::Bus,
     /// Where the pods' audio goes, shared with the source's node.
     pub(super) tap: Arc<mic::Tap>,
-    /// The head mouse session, when the feature is on and its virtual mouse opened.
-    pub(super) headmouse: Option<HeadmouseSession>,
+    /// The head mouse session; its virtual mouse opens only while the config turns it on.
+    pub(super) headmouse: HeadmouseSession,
 }
 
 pub(super) type Connector = Arc<dyn Fn(BdAddr) -> Result<Channel, ChannelError> + Send + Sync>;
@@ -286,12 +286,7 @@ impl Driver {
             .into_iter()
             .chain(self.policy.deadline())
             .chain(self.exit.as_ref().map(|exit| exit.by))
-            .chain(
-                self.outlets
-                    .headmouse
-                    .as_ref()
-                    .and_then(HeadmouseSession::due_at),
-            )
+            .chain(self.outlets.headmouse.due_at())
             .min()
             .and_then(|at| self.started.checked_add(at));
         let next = next_of(inputs, self.channel.as_mut(), &mut self.channel_first);
@@ -338,9 +333,7 @@ impl Driver {
             Input::Ended(end) => {
                 self.channel = None;
                 self.outlets.dictation.close();
-                if let Some(session) = &mut self.outlets.headmouse {
-                    session.on_ended();
-                }
+                self.outlets.headmouse.on_ended();
                 self.step(Event::ChannelEnded(end));
             }
             Input::SendFailed => self.step(Event::SendFailed),
@@ -377,10 +370,9 @@ impl Driver {
 
     /// An audio SDU goes to the tap and nowhere else; a sensor SDU goes to the head mouse; every other packet steps the link machine.
     fn packet(&mut self, sdu: &[u8]) {
+        self.session_poll();
         self.session_due();
-        if let Some(session) = &mut self.outlets.headmouse
-            && session.on_packet(sdu)
-        {
+        if self.outlets.headmouse.on_packet(sdu) {
             return;
         }
         let Ok(Some(UplinkPacket::Audio(audio))) = UplinkPacket::parse(sdu) else {
@@ -396,6 +388,7 @@ impl Driver {
 
     /// The clock's step, then the node's silence check and each stream's count for its stall check.
     fn tick(&mut self) {
+        self.session_poll();
         self.session_due();
         self.step(Event::Tick);
         if self.policy.mic_recording()
@@ -701,10 +694,15 @@ impl Driver {
 
     fn session_opened(&mut self) {
         let now = self.started.elapsed();
-        let packets = match &mut self.outlets.headmouse {
-            Some(session) => session.on_opened(now),
-            None => Vec::new(),
-        };
+        let packets = self.outlets.headmouse.on_opened(now);
+        for packet in packets {
+            self.send(&packet);
+        }
+    }
+
+    fn session_poll(&mut self) {
+        let now = self.started.elapsed();
+        let packets = self.outlets.headmouse.poll_config(now);
         for packet in packets {
             self.send(&packet);
         }
@@ -712,10 +710,7 @@ impl Driver {
 
     fn session_due(&mut self) {
         let now = self.started.elapsed();
-        let packets = match &mut self.outlets.headmouse {
-            Some(session) => session.due(now),
-            None => Vec::new(),
-        };
+        let packets = self.outlets.headmouse.due(now);
         for packet in packets {
             self.send(&packet);
         }
@@ -723,12 +718,7 @@ impl Driver {
 
     fn close(&mut self) {
         // The sensor stop goes out before the channel drops.
-        let stop = self
-            .outlets
-            .headmouse
-            .as_mut()
-            .and_then(HeadmouseSession::on_close);
-        if let Some(stop) = stop {
+        if let Some(stop) = self.outlets.headmouse.on_close() {
             self.send(&stop);
         }
         // Dropping the channel closes it, and the machine waits for the end of each channel it closes.

@@ -141,8 +141,7 @@ async fn serve(paths: Paths) -> ExitCode {
     let (link, inputs) = link::queue();
     let hub = Hub::new(link.clone(), startup.loaded.clone().into_state());
     let (requests, watcher_requests) = mpsc::channel(link::REQUEST_QUEUE);
-    let headmouse_session = headmouse_session(&startup, &paths.state_file);
-    let connector = control_connector(headmouse_session.as_ref());
+    let (headmouse_session, connector) = headmouse_wiring(&startup, &paths.state_file);
     let (notices, notice_queue) = notify::queue();
     let (stop_notifier, notifier_stops) = oneshot::channel();
     let (prefs, prefs_changes) = watch::channel(startup.loaded);
@@ -269,13 +268,20 @@ async fn stop_bus(task: JoinHandle<()>) {
 }
 
 /// The head mouse session when the config turns it on and its virtual mouse opens.
-fn headmouse_session(startup: &Startup, state_file: &Path) -> Option<headmouse::HeadmouseSession> {
-    if startup.headmouse.enabled {
-        let status = state_file.with_file_name(headmouse::STATUS_FILE_NAME);
-        headmouse::HeadmouseSession::new(startup.headmouse.clone(), status)
-    } else {
-        None
-    }
+fn headmouse_wiring(
+    startup: &Startup,
+    state_file: &Path,
+) -> (headmouse::HeadmouseSession, link::Connector) {
+    let enabled_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let status = state_file.with_file_name(headmouse::STATUS_FILE_NAME);
+    let config = state_file.with_file_name(headmouse::FILE_NAME);
+    let session = headmouse::HeadmouseSession::new(
+        startup.headmouse.clone(),
+        config,
+        status,
+        Arc::clone(&enabled_flag),
+    );
+    (session, control_connector(enabled_flag))
 }
 
 /// Dials one of the pods' channels, by its PSM, inside the link's connect timeout.
@@ -283,18 +289,20 @@ fn connector_on(psm: u16) -> link::Connector {
     Arc::new(move |device| l2cap::connect(device, psm, link::CONNECT_TIMEOUT))
 }
 
-/// The control connector, requesting the sensor MTU only while a head mouse session runs.
-fn control_connector(session: Option<&headmouse::HeadmouseSession>) -> link::Connector {
-    if session.is_some() {
-        connector_on_imtu(CONTROL_PSM, headmouse::IOS_MTU)
-    } else {
-        connector_on(CONTROL_PSM)
-    }
-}
-
-/// Dials the control channel requesting `imtu`, for the head mouse sensor stream.
-fn connector_on_imtu(psm: u16, imtu: u16) -> link::Connector {
-    Arc::new(move |device| l2cap::connect_with_imtu(device, psm, link::CONNECT_TIMEOUT, imtu))
+/// The control connector, requesting the sensor MTU only while the head mouse is on.
+fn control_connector(enabled: Arc<std::sync::atomic::AtomicBool>) -> link::Connector {
+    Arc::new(move |device| {
+        if enabled.load(std::sync::atomic::Ordering::Relaxed) {
+            l2cap::connect_with_imtu(
+                device,
+                CONTROL_PSM,
+                link::CONNECT_TIMEOUT,
+                headmouse::IOS_MTU,
+            )
+        } else {
+            l2cap::connect(device, CONTROL_PSM, link::CONNECT_TIMEOUT)
+        }
+    })
 }
 
 /// The socket's lock, or the code to exit with when a daemon already serves or starts there.
