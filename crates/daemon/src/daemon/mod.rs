@@ -5,6 +5,7 @@ mod bluez;
 mod case_file;
 mod dbus;
 mod dictation;
+mod headmouse;
 mod hub;
 mod keys;
 pub(crate) mod legacy_conf;
@@ -88,6 +89,7 @@ struct Startup {
     stored: Option<SavedKeys>,
     case_file: PathBuf,
     case: Option<CaseMemory>,
+    headmouse: headmouse::HeadmouseConfig,
 }
 
 /// Claims the daemon lock, then loads startup settings and keys off the async runtime.
@@ -96,12 +98,14 @@ async fn claim_and_load(paths: &Paths) -> Result<(File, Startup), ExitCode> {
     let settings = paths.state_file.with_file_name(prefs::FILE_NAME);
     let keys_file = paths.state_file.with_file_name(keys::FILE_NAME);
     let case_file = paths.state_file.with_file_name(case_file::FILE_NAME);
+    let headmouse_file = paths.state_file.with_file_name(headmouse::FILE_NAME);
     let old_conf = paths.old_conf.clone();
     let startup = spawn_blocking(move || {
         let legacy = legacy_conf::LegacyConf::new(old_conf.as_deref());
         let loaded = prefs::load(&settings, &legacy);
         let stored = keys::load(&keys_file, &legacy);
         let case = case_file::load(&case_file);
+        let headmouse = headmouse::load(&headmouse_file);
         Startup {
             settings,
             loaded,
@@ -109,6 +113,7 @@ async fn claim_and_load(paths: &Paths) -> Result<(File, Startup), ExitCode> {
             stored,
             case_file,
             case,
+            headmouse,
         }
     })
     .await
@@ -136,7 +141,8 @@ async fn serve(paths: Paths) -> ExitCode {
     let (link, inputs) = link::queue();
     let hub = Hub::new(link.clone(), startup.loaded.clone().into_state());
     let (requests, watcher_requests) = mpsc::channel(link::REQUEST_QUEUE);
-    let connector = connector_on(CONTROL_PSM);
+    let headmouse_session = headmouse_session(&startup, &paths.state_file);
+    let connector = control_connector(headmouse_session.as_ref());
     let (notices, notice_queue) = notify::queue();
     let (stop_notifier, notifier_stops) = oneshot::channel();
     let (prefs, prefs_changes) = watch::channel(startup.loaded);
@@ -181,6 +187,7 @@ async fn serve(paths: Paths) -> ExitCode {
             dictation: dictation::Outlet::new(connector_on(ATT_PSM)),
             sleep_bus,
             tap,
+            headmouse: headmouse_session,
         },
         startup.stored.clone(),
     ));
@@ -261,9 +268,33 @@ async fn stop_bus(task: JoinHandle<()>) {
     drop(task.await);
 }
 
+/// The head mouse session when the config turns it on and its virtual mouse opens.
+fn headmouse_session(startup: &Startup, state_file: &Path) -> Option<headmouse::HeadmouseSession> {
+    if startup.headmouse.enabled {
+        let status = state_file.with_file_name(headmouse::STATUS_FILE_NAME);
+        headmouse::HeadmouseSession::new(startup.headmouse.clone(), status)
+    } else {
+        None
+    }
+}
+
 /// Dials one of the pods' channels, by its PSM, inside the link's connect timeout.
 fn connector_on(psm: u16) -> link::Connector {
     Arc::new(move |device| l2cap::connect(device, psm, link::CONNECT_TIMEOUT))
+}
+
+/// The control connector, requesting the sensor MTU only while a head mouse session runs.
+fn control_connector(session: Option<&headmouse::HeadmouseSession>) -> link::Connector {
+    if session.is_some() {
+        connector_on_imtu(CONTROL_PSM, headmouse::IOS_MTU)
+    } else {
+        connector_on(CONTROL_PSM)
+    }
+}
+
+/// Dials the control channel requesting `imtu`, for the head mouse sensor stream.
+fn connector_on_imtu(psm: u16, imtu: u16) -> link::Connector {
+    Arc::new(move |device| l2cap::connect_with_imtu(device, psm, link::CONNECT_TIMEOUT, imtu))
 }
 
 /// The socket's lock, or the code to exit with when a daemon already serves or starts there.

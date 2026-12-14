@@ -181,3 +181,113 @@ fn the_adapter_lives_from_the_control_channels_opening_to_its_end() {
         assert_eq!(dials.load(Ordering::Relaxed), 1);
     });
 }
+
+struct HeadmouseRecordingSink {
+    recorded: Arc<Mutex<Vec<pods_uinput::OutputEvent>>>,
+}
+
+impl pods_uinput::PointerSink for HeadmouseRecordingSink {
+    fn emit(
+        &mut self,
+        events: &[pods_uinput::OutputEvent],
+    ) -> Result<(), pods_uinput::UinputError> {
+        if let Ok(mut recorded) = self.recorded.lock() {
+            recorded.extend_from_slice(events);
+        }
+        Ok(())
+    }
+}
+
+async fn read_until(end: &Channel, wanted: &[u8]) {
+    let mut buffer = [0_u8; 512];
+    for _ in 0..32 {
+        match end.try_recv(&mut buffer).unwrap() {
+            Received::Sdu(len) if buffer[..len] == *wanted => return,
+            Received::Sdu(_) => {}
+            Received::Closed => panic!("channel closed before the wanted packet"),
+            Received::TimedOut => sleep(POLL).await,
+            Received::Truncated { full_len } => panic!("a {full_len} byte packet"),
+        }
+    }
+    panic!("wanted packet never written");
+}
+
+#[test]
+fn headmouse_wakes_the_sensor_moves_and_clicks_on_a_teeth_spike() {
+    use pods_uinput::{MouseButton, OutputEvent, ThreadedPointer};
+
+    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let config = crate::daemon::headmouse::HeadmouseConfig {
+            enabled: true,
+            require_activation: false,
+            ..crate::daemon::headmouse::HeadmouseConfig::default()
+        };
+        let session = crate::daemon::headmouse::HeadmouseSession::with_pointer(
+            config,
+            std::env::temp_dir().join("podpilot-headmouse-driver-test.json"),
+            ThreadedPointer::spawn(HeadmouseRecordingSink {
+                recorded: Arc::clone(&recorded),
+            }),
+        );
+        let (link, inputs) = queue();
+        let hub = Hub::new(link.clone(), State::default());
+        let (requests, _unread) = mpsc::channel(REQUEST_QUEUE);
+        let mut outlets = unread_outlets();
+        outlets.headmouse = Some(session);
+        let mut driver = Driver::new(hub, link, requests, refusing(), outlets, None);
+        let (control, end) = pair();
+        driver.take(Input::Opened(device(), control));
+        let wake = pods_motion::wire::stream_request(pods_motion::wire::SVC_ACTIVITY, 40_000, 1);
+        read_until(&end, &wake).await;
+        sleep(Duration::from_millis(300)).await;
+        driver.tick();
+        let start = pods_motion::wire::stream_request(pods_motion::wire::SVC_DEVMOTION6, 10_000, 2);
+        read_until(&end, &start).await;
+
+        let mut ts_ns = 1_000_000_000_u64;
+        let mut feed = |driver: &mut Driver, gyro_z: i16, accel_x: i16| {
+            let input = pods_fake::motion::MotionBlockInput {
+                ts_ns,
+                attitude: [0, 0, 0],
+                gyro_raw: [0, 0, gyro_z],
+                accel_raw: [accel_x, 0, 0],
+                gravity_raw: [0, 0, 1000],
+            };
+            let packet = pods_fake::motion::wx_packet(
+                pods_motion::wire::SVC_DEVMOTION6,
+                &pods_fake::motion::encode_block(&input),
+            );
+            driver.packet(&packet);
+            ts_ns = ts_ns.wrapping_add(10_000_000);
+        };
+        for _ in 0..100 {
+            feed(&mut driver, 0, 0);
+        }
+        for _ in 0..50 {
+            feed(&mut driver, 246, 0);
+        }
+        feed(&mut driver, 0, 306);
+        for _ in 0..100 {
+            feed(&mut driver, 0, 0);
+        }
+        drop(driver);
+        drop(inputs);
+        let recorded = recorded.lock().unwrap();
+        assert!(
+            recorded
+                .iter()
+                .any(|event| matches!(event, OutputEvent::Relative { x, .. } if *x > 0)),
+            "recorded {recorded:?}"
+        );
+        assert!(recorded.contains(&OutputEvent::Button {
+            button: MouseButton::Left,
+            pressed: true,
+        }));
+        assert!(recorded.contains(&OutputEvent::Button {
+            button: MouseButton::Left,
+            pressed: false,
+        }));
+    });
+}

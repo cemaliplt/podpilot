@@ -40,6 +40,7 @@ use tokio::task::{self, JoinHandle};
 use tokio::time::{Instant, timeout, timeout_at};
 use zeroize::Zeroizing;
 
+use super::headmouse::HeadmouseSession;
 use super::hub::Hub;
 use super::{MAX_CONNECTIONS, audio, case_file, dictation, keys, log, media, mic, notify, sleep};
 pub(super) use reader::Open;
@@ -134,6 +135,8 @@ pub(super) struct Outlets {
     pub(super) sleep_bus: sleep::Bus,
     /// Where the pods' audio goes, shared with the source's node.
     pub(super) tap: Arc<mic::Tap>,
+    /// The head mouse session, when the feature is on and its virtual mouse opened.
+    pub(super) headmouse: Option<HeadmouseSession>,
 }
 
 pub(super) type Connector = Arc<dyn Fn(BdAddr) -> Result<Channel, ChannelError> + Send + Sync>;
@@ -283,6 +286,12 @@ impl Driver {
             .into_iter()
             .chain(self.policy.deadline())
             .chain(self.exit.as_ref().map(|exit| exit.by))
+            .chain(
+                self.outlets
+                    .headmouse
+                    .as_ref()
+                    .and_then(HeadmouseSession::due_at),
+            )
             .min()
             .and_then(|at| self.started.checked_add(at));
         let next = next_of(inputs, self.channel.as_mut(), &mut self.channel_first);
@@ -319,6 +328,7 @@ impl Driver {
                     let (inputs, tap) = (self.feedback.clone(), Arc::clone(&self.outlets.tap));
                     self.outlets.dictation.open(device, inputs, tap);
                     self.step(Event::ChannelOpened);
+                    self.session_opened();
                 }
                 Err(error) => {
                     log(&format!("link: cannot watch the channel: {error}"));
@@ -328,6 +338,9 @@ impl Driver {
             Input::Ended(end) => {
                 self.channel = None;
                 self.outlets.dictation.close();
+                if let Some(session) = &mut self.outlets.headmouse {
+                    session.on_ended();
+                }
                 self.step(Event::ChannelEnded(end));
             }
             Input::SendFailed => self.step(Event::SendFailed),
@@ -362,8 +375,14 @@ impl Driver {
         }
     }
 
-    /// An audio SDU goes to the tap and nowhere else; every other packet steps the link machine.
+    /// An audio SDU goes to the tap and nowhere else; a sensor SDU goes to the head mouse; every other packet steps the link machine.
     fn packet(&mut self, sdu: &[u8]) {
+        self.session_due();
+        if let Some(session) = &mut self.outlets.headmouse
+            && session.on_packet(sdu)
+        {
+            return;
+        }
         let Ok(Some(UplinkPacket::Audio(audio))) = UplinkPacket::parse(sdu) else {
             self.step(Event::Packet(sdu));
             return;
@@ -377,6 +396,7 @@ impl Driver {
 
     /// The clock's step, then the node's silence check and each stream's count for its stall check.
     fn tick(&mut self) {
+        self.session_due();
         self.step(Event::Tick);
         if self.policy.mic_recording()
             && !self.hub.state().ear.any_in_ear()
@@ -679,7 +699,38 @@ impl Driver {
         }
     }
 
+    fn session_opened(&mut self) {
+        let now = self.started.elapsed();
+        let packets = match &mut self.outlets.headmouse {
+            Some(session) => session.on_opened(now),
+            None => Vec::new(),
+        };
+        for packet in packets {
+            self.send(&packet);
+        }
+    }
+
+    fn session_due(&mut self) {
+        let now = self.started.elapsed();
+        let packets = match &mut self.outlets.headmouse {
+            Some(session) => session.due(now),
+            None => Vec::new(),
+        };
+        for packet in packets {
+            self.send(&packet);
+        }
+    }
+
     fn close(&mut self) {
+        // The sensor stop goes out before the channel drops.
+        let stop = self
+            .outlets
+            .headmouse
+            .as_mut()
+            .and_then(HeadmouseSession::on_close);
+        if let Some(stop) = stop {
+            self.send(&stop);
+        }
         // Dropping the channel closes it, and the machine waits for the end of each channel it closes.
         if self.channel.take().is_some() {
             self.fed_back.push_back(Input::Ended(End::Closed));

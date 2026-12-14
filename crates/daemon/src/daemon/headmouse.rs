@@ -1,0 +1,443 @@
+//! Head mouse session: sensor stream on the control channel, teeth clicks and relative moves out.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use pods_gestures::detector::{GestureConfig, GestureDetector};
+use pods_gestures::router::GestureRouter;
+use pods_gestures::{GestureSample, SensorBuffer};
+use pods_motion::Vec3;
+use pods_motion::engine::{BiasConfig, MotionEngine, Profile};
+use pods_motion::mouse::{HeadMouse, MouseConfig};
+use pods_motion::wire::{
+    DEFAULT_DPS_PER_LSB, SVC_ACTIVITY, SVC_DEVMOTION6, motion_blocks, parse_block, stream_request,
+};
+use pods_uinput::{MouseButton, ThreadedPointer, UinputDevice};
+
+use super::{log, owner_file};
+
+pub(super) const FILE_NAME: &str = "headmouse.json";
+pub(super) const STATUS_FILE_NAME: &str = "headmouse-status.json";
+
+const WAKE_DELAY: Duration = Duration::from_millis(250);
+const WAKE_INTERVAL_US: u32 = 40_000;
+const DEFAULT_INTERVAL_US: u32 = 10_000;
+const MAX_DT_S: f64 = 0.15;
+const DEFAULT_DT_S: f64 = 0.01;
+
+/// Incoming MTU the sensor stream is announced at; the default MTU does not announce it.
+pub(super) const IOS_MTU: u16 = 2582;
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct HeadmouseConfig {
+    pub(super) enabled: bool,
+    pub(super) sensor_interval_us: u32,
+    pub(super) click_thresh: f64,
+    pub(super) require_activation: bool,
+    pub(super) profile: Profile,
+}
+
+impl Default for HeadmouseConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            sensor_interval_us: DEFAULT_INTERVAL_US,
+            click_thresh: 0.45,
+            require_activation: true,
+            profile: Profile {
+                yaw_sign: 1.0,
+                lat: Vec3::new(0.0921, 0.522, -0.848),
+                pitch_sign: 1.0,
+                roll_sign: 1.0,
+            },
+        }
+    }
+}
+
+/// Loads `headmouse.json` beside the state file; a missing or unreadable file leaves the feature off.
+pub(super) fn load(path: &Path) -> HeadmouseConfig {
+    let Ok(Some(bytes)) = owner_file::read(path) else {
+        return HeadmouseConfig::default();
+    };
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        log("headmouse: config unreadable, feature off");
+        return HeadmouseConfig::default();
+    };
+    let mut config = HeadmouseConfig::default();
+    if let Some(enabled) = value.get("enabled").and_then(serde_json::Value::as_bool) {
+        config.enabled = enabled;
+    }
+    if let Some(interval) = value
+        .get("sensor_interval_us")
+        .and_then(serde_json::Value::as_u64)
+    {
+        config.sensor_interval_us = u32::try_from(interval).unwrap_or(DEFAULT_INTERVAL_US);
+    }
+    if let Some(thresh) = value
+        .get("click_thresh")
+        .and_then(serde_json::Value::as_f64)
+    {
+        config.click_thresh = thresh;
+    }
+    if let Some(require) = value
+        .get("require_activation")
+        .and_then(serde_json::Value::as_bool)
+    {
+        config.require_activation = require;
+    }
+    if let Some(profile) = value.get("profile") {
+        if let Some(yaw_sign) = profile.get("yaw_sign").and_then(serde_json::Value::as_f64) {
+            config.profile.yaw_sign = yaw_sign;
+        }
+        if let Some(pitch_sign) = profile
+            .get("pitch_sign")
+            .and_then(serde_json::Value::as_f64)
+        {
+            config.profile.pitch_sign = pitch_sign;
+        }
+        if let Some(roll_sign) = profile.get("roll_sign").and_then(serde_json::Value::as_f64) {
+            config.profile.roll_sign = roll_sign;
+        }
+        if let Some(lat) = profile.get("lat").and_then(serde_json::Value::as_array) {
+            let components: Vec<f64> = lat.iter().filter_map(serde_json::Value::as_f64).collect();
+            if let [x, y, z] = components[..] {
+                config.profile.lat = Vec3::new(x, y, z);
+            }
+        }
+    }
+    config
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) struct HeadmouseCounters {
+    pub(super) samples: u64,
+    pub(super) clicks: u64,
+    pub(super) moves_px: u64,
+}
+
+#[derive(Debug)]
+pub(super) struct HeadmouseSession {
+    config: HeadmouseConfig,
+    gesture_config: GestureConfig,
+    status_path: PathBuf,
+    pointer: ThreadedPointer,
+    engine: MotionEngine,
+    buffer: SensorBuffer,
+    detector: GestureDetector,
+    router: GestureRouter,
+    mouse: HeadMouse,
+    seq: u8,
+    wake_at: Option<Duration>,
+    started: bool,
+    last_ts_ns: Option<u64>,
+    last_produced_t_s: Option<f64>,
+    counters: HeadmouseCounters,
+}
+
+impl HeadmouseSession {
+    pub(super) fn new(config: HeadmouseConfig, status_path: PathBuf) -> Option<Self> {
+        let device = match UinputDevice::new("PodPilot Mouse", 0x05AC, 0x2013) {
+            Ok(device) => device,
+            Err(error) => {
+                log(&format!(
+                    "headmouse: cannot open the virtual mouse: {error}"
+                ));
+                return None;
+            }
+        };
+        Some(Self::with_pointer(
+            config,
+            status_path,
+            ThreadedPointer::spawn(device),
+        ))
+    }
+
+    pub(super) fn with_pointer(
+        config: HeadmouseConfig,
+        status_path: PathBuf,
+        pointer: ThreadedPointer,
+    ) -> Self {
+        let gesture_config = GestureConfig {
+            click_thresh: config.click_thresh,
+            require_activation: config.require_activation,
+            ..GestureConfig::default()
+        };
+        Self {
+            engine: MotionEngine::new(BiasConfig::default(), config.profile),
+            detector: GestureDetector::new(gesture_config.clone()),
+            mouse: HeadMouse::new(MouseConfig::default()),
+            config,
+            gesture_config,
+            status_path,
+            pointer,
+            buffer: SensorBuffer::new(0.03),
+            router: GestureRouter::new(),
+            seq: 0,
+            wake_at: None,
+            started: false,
+            last_ts_ns: None,
+            last_produced_t_s: None,
+            counters: HeadmouseCounters::default(),
+        }
+    }
+
+    /// The wake packet for the sensor route, sent as the channel opens.
+    pub(super) fn on_opened(&mut self, now: Duration) -> Vec<Vec<u8>> {
+        if self.started || self.wake_at.is_some() {
+            return Vec::new();
+        }
+        self.wake_at = Some(now);
+        vec![self.request(SVC_ACTIVITY, WAKE_INTERVAL_US)]
+    }
+
+    pub(super) fn due_at(&self) -> Option<Duration> {
+        self.wake_at.map(|wake| wake.saturating_add(WAKE_DELAY))
+    }
+
+    /// The devmotion6 start once the wake has had its quarter second.
+    pub(super) fn due(&mut self, now: Duration) -> Vec<Vec<u8>> {
+        let Some(at) = self.due_at() else {
+            return Vec::new();
+        };
+        if now < at {
+            return Vec::new();
+        }
+        self.wake_at = None;
+        self.started = true;
+        vec![
+            self.request(SVC_DEVMOTION6, self.config.sensor_interval_us),
+            self.request(SVC_ACTIVITY, 0),
+        ]
+    }
+
+    pub(super) fn on_close(&mut self) -> Option<Vec<u8>> {
+        self.wake_at = None;
+        if self.started {
+            self.started = false;
+            Some(self.request(SVC_DEVMOTION6, 0))
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn on_ended(&mut self) {
+        self.wake_at = None;
+        self.started = false;
+    }
+
+    /// True when the packet was a sensor packet and the link machine should not see it.
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::as_conversions,
+        reason = "sensor timestamps convert to seconds for the buffer clock"
+    )]
+    pub(super) fn on_packet(&mut self, sdu: &[u8]) -> bool {
+        let blocks = motion_blocks(sdu);
+        if blocks.is_empty() {
+            return false;
+        }
+        for block in blocks {
+            let Some(sample) = parse_block(block, DEFAULT_DPS_PER_LSB) else {
+                continue;
+            };
+            let dt_s = self.block_dt(sample.ts_ns);
+            self.last_ts_ns = Some(sample.ts_ns);
+            let rates = self.engine.step(sample.gyro_dps, sample.gravity, dt_s);
+            self.counters.samples = self.counters.samples.wrapping_add(1);
+            let produced = self.buffer.push(GestureSample::new(
+                sample.ts_ns as f64 / 1.0e9,
+                sample.gyro_dps,
+                sample.accel_ms2,
+                sample.gravity,
+                Vec3::new(rates.yaw, rates.pitch, rates.roll),
+            ));
+            for frozen in produced {
+                self.on_sample(frozen);
+            }
+        }
+        true
+    }
+
+    fn on_sample(&mut self, sample: GestureSample) {
+        let dt_s = match self.last_produced_t_s {
+            Some(previous) if sample.t_s > previous => sample.t_s - previous,
+            _ => DEFAULT_DT_S,
+        };
+        self.last_produced_t_s = Some(sample.t_s);
+        for mut event in self.detector.feed(sample) {
+            if let Some(action) = self.router.route(&mut event, &self.gesture_config) {
+                self.counters.clicks = self.counters.clicks.wrapping_add(1);
+                match action.as_str() {
+                    "left_click" => self.pointer.click(MouseButton::Left),
+                    "right_click" => self.pointer.click(MouseButton::Right),
+                    _ => {}
+                }
+                log(&format!("headmouse: {} -> {action}", event.kind.name()));
+                self.flush_status();
+            }
+        }
+        if !self.router.frozen(sample.t_s) {
+            self.mouse.on_rates(sample.rates.x, sample.rates.y, dt_s);
+            let (dx, dy) = self.mouse.render(dt_s);
+            if dx != 0 || dy != 0 {
+                self.pointer.move_rel(dx, dy);
+                let step =
+                    u64::from(dx.unsigned_abs()).saturating_add(u64::from(dy.unsigned_abs()));
+                self.counters.moves_px = self.counters.moves_px.wrapping_add(step);
+            }
+        }
+    }
+
+    fn block_dt(&self, ts_ns: u64) -> f64 {
+        self.last_ts_ns
+            .and_then(|last| ts_ns.checked_sub(last))
+            .and_then(|diff| {
+                #[expect(
+                    clippy::cast_precision_loss,
+                    clippy::as_conversions,
+                    reason = "sensor timestamp differences are small steps"
+                )]
+                let seconds = diff as f64 / 1.0e9;
+                if seconds > 0.0 && seconds < MAX_DT_S {
+                    Some(seconds)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(DEFAULT_DT_S)
+    }
+
+    fn request(&mut self, service: u8, interval_us: u32) -> Vec<u8> {
+        self.seq = self.seq.wrapping_add(1) & 0x7F;
+        stream_request(service, interval_us, self.seq)
+    }
+
+    fn flush_status(&self) {
+        let text = format!(
+            "{{\"samples\":{},\"clicks\":{},\"moves_px\":{},\"started\":{}}}\n",
+            self.counters.samples, self.counters.clicks, self.counters.moves_px, self.started
+        );
+        if let Err(error) = owner_file::write(&self.status_path, text.as_bytes()) {
+            log(&format!("headmouse: counters not written: {error}"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HeadmouseConfig, HeadmouseSession};
+    use pods_uinput::{MouseButton, OutputEvent, PointerSink, ThreadedPointer, UinputError};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    struct SharedSink {
+        recorded: Arc<Mutex<Vec<OutputEvent>>>,
+    }
+
+    impl PointerSink for SharedSink {
+        fn emit(&mut self, events: &[OutputEvent]) -> Result<(), UinputError> {
+            if let Ok(mut recorded) = self.recorded.lock() {
+                recorded.extend_from_slice(events);
+            }
+            Ok(())
+        }
+    }
+
+    fn session(recorded: Arc<Mutex<Vec<OutputEvent>>>) -> HeadmouseSession {
+        let config = HeadmouseConfig {
+            enabled: true,
+            require_activation: false,
+            ..HeadmouseConfig::default()
+        };
+        HeadmouseSession::with_pointer(
+            config,
+            std::env::temp_dir().join("podpilot-headmouse-status-test.json"),
+            ThreadedPointer::spawn(SharedSink { recorded }),
+        )
+    }
+
+    fn block(ts_ns: u64, gyro_z_raw: i16, accel_x_raw: i16) -> Vec<u8> {
+        let input = pods_fake::motion::MotionBlockInput {
+            ts_ns,
+            attitude: [0, 0, 0],
+            gyro_raw: [0, 0, gyro_z_raw],
+            accel_raw: [accel_x_raw, 0, 0],
+            gravity_raw: [0, 0, 1000],
+        };
+        pods_fake::motion::wx_packet(
+            pods_motion::wire::SVC_DEVMOTION6,
+            &pods_fake::motion::encode_block(&input),
+        )
+    }
+
+    #[test]
+    fn wake_then_start_packets_follow_the_mousepods_sequence() {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let mut session = session(recorded);
+        let wake = session.on_opened(Duration::ZERO);
+        assert_eq!(wake.len(), 1);
+        assert_eq!(
+            wake[0],
+            pods_motion::wire::stream_request(pods_motion::wire::SVC_ACTIVITY, 40_000, 1)
+        );
+        assert_eq!(session.due(Duration::from_millis(100)).len(), 0);
+        let started = session.due(Duration::from_millis(250));
+        assert_eq!(started.len(), 2);
+        assert_eq!(
+            started[0],
+            pods_motion::wire::stream_request(pods_motion::wire::SVC_DEVMOTION6, 10_000, 2)
+        );
+        assert_eq!(
+            started[1],
+            pods_motion::wire::stream_request(pods_motion::wire::SVC_ACTIVITY, 0, 3)
+        );
+        let stop = session
+            .on_close()
+            .expect("started session stops the stream");
+        assert_eq!(
+            stop,
+            pods_motion::wire::stream_request(pods_motion::wire::SVC_DEVMOTION6, 0, 4)
+        );
+        assert!(session.on_close().is_none());
+    }
+
+    #[test]
+    fn yaw_rate_moves_the_pointer_and_a_spike_clicks() {
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let mut session = session(Arc::clone(&recorded));
+        drop(session.on_opened(Duration::ZERO));
+        drop(session.due(Duration::from_millis(250)));
+        let mut ts_ns = 1_000_000_000_u64;
+        let step = |session: &mut HeadmouseSession, ts_ns: &mut u64, gyro_z: i16, accel_x: i16| {
+            let packet = block(*ts_ns, gyro_z, accel_x);
+            assert!(session.on_packet(&packet));
+            *ts_ns = ts_ns.wrapping_add(10_000_000);
+        };
+        for _ in 0..100 {
+            step(&mut session, &mut ts_ns, 0, 0);
+        }
+        for _ in 0..50 {
+            step(&mut session, &mut ts_ns, 246, 0);
+        }
+        step(&mut session, &mut ts_ns, 0, 306);
+        for _ in 0..100 {
+            step(&mut session, &mut ts_ns, 0, 0);
+        }
+        assert_eq!(session.counters.clicks, 1);
+        assert!(session.counters.moves_px > 0);
+        drop(session);
+        let recorded = recorded.lock().expect("recording lock");
+        let moved_right = recorded
+            .iter()
+            .any(|event| matches!(event, OutputEvent::Relative { x, .. } if *x > 0));
+        assert!(moved_right, "recorded {recorded:?}");
+        assert!(recorded.contains(&OutputEvent::Button {
+            button: MouseButton::Left,
+            pressed: true,
+        }));
+        assert!(recorded.contains(&OutputEvent::Button {
+            button: MouseButton::Left,
+            pressed: false,
+        }));
+    }
+}
