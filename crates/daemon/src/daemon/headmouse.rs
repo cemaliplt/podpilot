@@ -361,7 +361,7 @@ impl HeadmouseSession {
     }
 
     fn deactivate(&mut self) -> Option<Vec<u8>> {
-        let stop = self.on_close();
+        let stop = self.stop_stream();
         self.pointer = None;
         self.tracker = None;
         self.sender = None;
@@ -438,6 +438,10 @@ impl HeadmouseSession {
 
     pub(super) fn on_close(&mut self) -> Option<Vec<u8>> {
         self.channel_open = false;
+        self.stop_stream()
+    }
+
+    fn stop_stream(&mut self) -> Option<Vec<u8>> {
         self.wake_at = None;
         if self.started {
             self.started = false;
@@ -699,11 +703,13 @@ mod tests {
         assert!((session.detector.config().click_thresh - 0.9).abs() < 1.0e-9);
         assert!((session.config.mouse.sensitivity_x - 2.5).abs() < 1.0e-9);
 
+        session.channel_open = true;
         std::fs::write(&config_path, "{\"enabled\":false}").expect("config writes");
         let packets = session.poll_config(Duration::ZERO);
         assert_eq!(packets.len(), 0);
         assert!(!session.config.enabled);
         assert!(session.pointer.is_none());
+        assert!(session.channel_open);
         assert!(
             !session
                 .enabled_flag
