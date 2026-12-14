@@ -454,6 +454,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pods-gestures"
+version = "0.0.0"
+dependencies = [
+ "pods-motion",
+]
+
+[[package]]
 name = "pods-mic"
 version = "0.0.0"
 dependencies = [

@@ -14,6 +14,7 @@ publish = false
 allocation-counter = "0.8"
 clap = { version = "4.6", features = ["derive"] }
 pods-aac = { path = "crates/aac" }
+pods-motion = { path = "crates/motion" }
 pods-opus = { path = "crates/opus" }
 pods-proto = { path = "crates/proto" }
 pods-sys = { path = "crates/sys" }
