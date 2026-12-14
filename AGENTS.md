@@ -8,8 +8,12 @@ Agent-authored PRs are welcome. They are held to the same bar as any other,
 which in practice means the review will ask for evidence rather than for
 confidence.
 
-The repository is [superultrainc/pods](https://github.com/superultrainc/pods). The
-Omarchy plugin ID is `superwhisper.pods`.
+This repository is [cemaliplt/podpilot](https://github.com/cemaliplt/podpilot),
+a downstream fork of [superultrainc/pods](https://github.com/superultrainc/pods);
+the `podpilot` branch is the GitHub default branch and `main` tracks upstream.
+The Omarchy plugin IDs are `superwhisper.pods` (the panel from a source
+install) and `cemali.podpilot` (the standalone PodPilot widget under
+`plugins/`). See [PODPILOT.md](PODPILOT.md) for scope and status.
 
 ## Build and test
 

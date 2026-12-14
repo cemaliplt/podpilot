@@ -7,10 +7,14 @@ PodPilot is a downstream fork of [Pods](https://github.com/superultrainc/pods)
 (Superwhisper's Rust daemon: battery, listening modes, ear detection and the
 64 kHz PipeWire microphone) with the head-tracking features of
 [MousePods](https://github.com/starman-tech/mousepods) (Matteo Gaudioso)
-ported on top: head mouse, jaw/head gestures, calibration, OpenTrack/sim
-joystick/game outputs, and spatial audio. A single AACP session carries both
-the sensor stream (opcode `0x17`) and the microphone uplink (opcode `0x58`),
-so the mouse and the microphone run at the same time.
+ported on top: head mouse, jaw/head gestures, calibration profiles, and
+OpenTrack output. A single AACP session carries both the sensor stream
+(opcode `0x17`) and the microphone uplink (opcode `0x58`) on the one link.
+The head mouse pauses while the microphone is on by default
+(`pause_mouse_when_mic` in `headmouse.json`), so dictation and cursor
+movement do not fight each other; that pause can be turned off in the
+config. Spatial audio, a sim joystick output and the Proton/Wine game
+bridge are later phases, not part of this build.
 
 ## Name and identity
 
@@ -37,26 +41,36 @@ headset HID tracking, the browser extension, and a standalone web UI server
 
 ## Roadmap
 
-- **Phase 0 — foundation (this branch):** fork setup, dual-upstream remotes,
+- **Phase 0, foundation (done):** fork setup, dual-upstream remotes,
   licence files and attribution (`NOTICE`), this document, and a 60-second
   soak test closing the remaining spike questions (per-service sensor rates
   and uplink payload validation on hardware).
-- **Phase 1 — core:** sensor stream start/demux on the existing link loop
-  (additive), `pods-motion` (SensorDataWX/RHID decode, motion engine,
-  calibration profiles), `pods-gestures` (starting with teeth click),
-  `uinput` output. Fake-motion fixtures in the `fake` crate so the port is
-  testable without hardware. Head-mouse setting default-off; mic behaviour
-  unchanged.
-- **Phase 2 — outputs and settings UI:** OpenTrack UDP, sim joystick, game
-  bridge; calibration flow; Omarchy widget second page (enable, sensitivity,
-  teeth-click test status).
-- **Phase 3 — spatial audio:** `pods-spatial` crate, PipeWire sink, runtime
-  HRTF download with its MIT attribution recorded in `NOTICE`.
+- **Phase 1, core (done):** sensor stream start/demux on the existing link
+  loop (additive), `pods-motion` (SensorDataWX/RHID decode, motion engine,
+  filter, mouse, calibration profile derivation in
+  `profile_from_calibration`), `pods-gestures` (teeth click/double, nod,
+  shake, tilts, look, with mappable actions), and `pods-uinput` virtual
+  pointer output, wired into the daemon as a head mouse session
+  (`crates/daemon/src/daemon/headmouse.rs`). Fake-motion fixtures in the
+  `fake` crate so the port is testable without hardware. Head mouse is
+  default-off and pauses during dictation by default.
+- **Phase 2, outputs and settings UI (mostly done):** OpenTrack UDP pose
+  output is in `pods-motion` and sent from the head mouse session. The
+  Omarchy panel gained a head mouse section (enable, sensitivity, pause
+  during dictation, teeth-click and sample counts), and
+  `plugins/cemali.podpilot` is a standalone PodPilot bar widget with its
+  own icon and pages. Still open: a calibration flow UI (derivation exists,
+  no flow yet), the sim joystick output, and the Proton/Wine game bridge.
+- **Phase 3, spatial audio (not started):** `pods-spatial` crate, PipeWire
+  sink, runtime HRTF download with its MIT attribution recorded in
+  `NOTICE`.
 
 ## Maintenance
 
 `main` tracks upstream Pods for rebasing; PodPilot work lives on this
 `podpilot` branch as additive crates/modules with small integration diffs.
+The GitHub default branch is `podpilot`, so the repository landing page
+shows PodPilot and its README; `main` stays as the upstream mirror.
 MousePods is tracked as the `mousepods` remote for reference; ported files
 carry per-file derivation headers (Apache-2.0, see `NOTICE`). Every phase
 is reviewed for licence cleanliness before merging: no AGPL code or

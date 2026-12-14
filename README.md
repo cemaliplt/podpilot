@@ -1,4 +1,96 @@
-> **PodPilot fork:** Downstream fork of [Pods](https://github.com/superultrainc/pods) (SuperUltra, Inc., Rust) with [MousePods](https://github.com/starman-tech/mousepods) (Matteo Gaudioso) head-tracking features added — head mouse, gestures, spatial audio. See [PODPILOT.md](PODPILOT.md); licences and attribution: [NOTICE](NOTICE). Everything below is the upstream Pods README.
+# PodPilot
+
+<p align="center"><b>AirPods head mouse, gestures and dictation microphone for Linux.</b></p>
+
+PodPilot is a downstream fork of [Pods](https://github.com/superultrainc/pods)
+(SuperUltra, Inc., Rust) with the head-tracking features of
+[MousePods](https://github.com/starman-tech/mousepods) (Matteo Gaudioso)
+ported to Rust on top of it. Scope, status and roadmap:
+[PODPILOT.md](PODPILOT.md). Licences and attribution: [NOTICE](NOTICE).
+
+PodPilot keeps the whole Pods feature set (per-bud and case battery,
+listening modes, ear detection, auto connect, and the 64 kHz PipeWire
+microphone that leaves A2DP playback alone) and adds, in the same daemon
+and the same AACP link:
+
+- **Head mouse.** Turning your head moves the cursor, through a virtual
+  pointer (`uinput`). The sensor stream and the microphone uplink share the
+  one link, and the head mouse pauses while the microphone is on by default
+  (`pause_mouse_when_mic`), so dictation never fights the cursor.
+- **Gestures.** Teeth click and double teeth click act as left and right
+  clicks. Nod, shake, tilt left, tilt right, look up and look down are
+  detected too and can be mapped to `left_click`, `right_click` or `none`
+  in the config; they default to `none`.
+- **OpenTrack output.** Head poses over UDP (default `127.0.0.1:4242`,
+  120 Hz) for flight and driving simulators, from the same calibrated
+  sensor stream.
+- **Calibration profiles.** `pods-motion` derives a per-user profile (axis
+  signs and lateral axis) from calibration movements; a built-in default
+  profile is used until one is set in the config.
+- **Omarchy panels.** A source install puts head mouse controls (enable,
+  sensitivity, pause during dictation, teeth click and sample counts) in
+  the panel, and `plugins/cemali.podpilot` is a standalone PodPilot bar
+  widget with its own icon and pages.
+
+Not in this build yet: spatial audio, a sim joystick output and the
+Proton/Wine game bridge. They are the later phases in
+[PODPILOT.md](PODPILOT.md), and mentions of them belong to that roadmap,
+not to this checkout.
+
+## Install PodPilot
+
+PodPilot has no releases yet, so install it from source:
+
+```sh
+git clone https://github.com/cemaliplt/podpilot.git
+cd podpilot
+./setup --from-source
+```
+
+`--from-source` builds with the pinned Rust toolchain and installs the
+daemon as the `podsd.service` user unit, as upstream does. Build
+prerequisites are listed in [CONTRIBUTING.md](CONTRIBUTING.md) under
+"Build and test"; runtime requirements (systemd user session, BlueZ,
+PipeWire with PulseAudio compatibility) and desktop setup are in the
+upstream sections below.
+
+> **The `curl` installer below is upstream's.** It downloads SuperUltra
+> Pods releases and installs Pods without the head mouse. Use that section
+> for upstream requirements and desktop notes, and the source install
+> above for PodPilot. To use the standalone Omarchy widget instead of the
+> panel from the source install, link `plugins/cemali.podpilot` into
+> `~/.config/omarchy/plugins/cemali.podpilot`.
+
+## Head mouse config
+
+The head mouse is off by default. The daemon reads `headmouse.json` from
+the same state directory as its `status.json`, polls it every second while
+running, and writes `headmouse-status.json` next to it (`started`,
+`samples`, `clicks`, `moves_px`). The Omarchy panels write the file for
+you: enable, sensitivity (0.1 to 4.0) and pause during dictation.
+
+Minimal config by hand:
+
+```json
+{
+  "enabled": true,
+  "pause_mouse_when_mic": true,
+  "mouse": { "sensitivity_x": 1.0, "sensitivity_y": 1.0 },
+  "gesture_actions": { "nod": "left_click", "shake": "none" },
+  "opentrack": { "enabled": true, "host": "127.0.0.1", "port": 4242 }
+}
+```
+
+Gesture names are `teeth_click`, `teeth_double`, `nod`, `shake`,
+`tilt_left`, `tilt_right`, `look_up` and `look_down`.
+
+---
+
+## Upstream Pods README
+
+Everything below is the upstream Pods README, kept unchanged so PodPilot
+rebases onto new upstream releases cleanly. Its install, release and
+download links point at upstream Pods, for the reasons above.
 
 <p align="center">
   <picture>
