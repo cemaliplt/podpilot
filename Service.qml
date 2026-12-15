@@ -337,16 +337,19 @@ Item {
   }
 
   function setHeadmouseEnabled(enabled) {
+    if (!hasAirPods) return
     headmouseEnabled = enabled
     writeHeadmouseConfig()
   }
 
   function setHeadmouseSensitivityPercent(percent) {
+    if (!hasAirPods) return
     headmouseSensitivityPercent = percent
     writeHeadmouseConfig()
   }
 
   function setHeadmousePauseWhenMic(pause) {
+    if (!hasAirPods) return
     headmousePauseWhenMic = pause
     writeHeadmouseConfig()
   }

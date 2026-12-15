@@ -131,6 +131,7 @@ Panel {
   readonly property bool caVisible: pods.hasAirPods && pods.supportsConversationalAwareness
   readonly property bool oneBudVisible: pods.hasAirPods && pods.supportsOneBudANC
   readonly property bool earVisible: Model.showsEarDetection({ connected: pods.hasAirPods, modelInt: pods.modelInt })
+  readonly property bool headVisible: pods.hasAirPods && root.page === "head"
   readonly property string lidLabel: Model.lidText(pods.lidState)
   // The last known lid word holds through unknown readings, so the case row never flashes its charging fallback.
   property string lastLidLabel: "Unknown"
@@ -242,6 +243,7 @@ Panel {
   onOpenedChanged: if (opened) {
     cursorActive = false
     earExpanded = false
+    page = "airpods"
     pointerGate.reset()
     cursorIndex = 0
     pods.refresh()
@@ -664,11 +666,11 @@ Panel {
         }
 
         SectionRule {
-          visible: pods.daemonReachable && root.page === "head"
+          visible: root.headVisible
         }
 
         Column {
-          visible: pods.daemonReachable && root.page === "head"
+          visible: root.headVisible
           width: parent.width
           spacing: Style.spacing.xl
 
@@ -759,6 +761,20 @@ Panel {
               value: String(pods.headmouseSamples)
             }
           }
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          visible: root.page === "head" && !pods.hasAirPods
+          width: parent.width
+          text: pods.daemonReachable
+            ? "Open the case or connect your AirPods to use the head mouse."
+            : Model.DAEMON_DOWN_GUIDANCE
+          color: root.quiet
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
+          horizontalAlignment: Text.AlignHCenter
         }
 
         Text {
