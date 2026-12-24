@@ -471,10 +471,12 @@ impl HeadmouseSession {
         self.mouse.set_config(self.config.mouse);
     }
 
-    /// When the driver should next wake just to poll the config file.
-    pub(super) fn next_poll_at(&self, now: Duration) -> Duration {
-        self.last_poll_at
-            .map_or(now, |last| last.saturating_add(CONFIG_POLL_INTERVAL))
+    /// When the driver should next wake just to poll the config file; never without a channel to stream on.
+    pub(super) fn next_poll_at(&self, now: Duration) -> Option<Duration> {
+        self.channel_open.then(|| {
+            self.last_poll_at
+                .map_or(now, |last| last.saturating_add(CONFIG_POLL_INTERVAL))
+        })
     }
 
     /// Reloads the config file when it changed; returns packets to send for the transition.
@@ -832,6 +834,7 @@ mod tests {
             "{\"enabled\":true,\"click_thresh\":0.9,\"mouse\":{\"sensitivity_x\":2.5}}",
         )
         .expect("config writes");
+        assert_eq!(session.next_poll_at(Duration::ZERO), None, "no channel");
         let packets = session.poll_config(Duration::ZERO);
         assert_eq!(packets.len(), 0);
         assert!(session.config.enabled);
@@ -839,6 +842,10 @@ mod tests {
         assert!((session.config.mouse.sensitivity_x - 2.5).abs() < 1.0e-9);
 
         session.channel_open = true;
+        assert_eq!(
+            session.next_poll_at(Duration::ZERO),
+            Some(Duration::from_secs(1))
+        );
         std::fs::write(&config_path, "{\"enabled\":false}").expect("config writes");
         let packets = session.poll_config(Duration::ZERO);
         assert_eq!(packets.len(), 0);
