@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::command::tests::level;
+use crate::health::Health;
 use crate::prefs::{MicModels, MicPref};
 use crate::state::{
     AdvertIntake, AudioServer, Counters, EarDetectionBehavior, LidState, MicCode, MicCounts,
@@ -49,6 +50,11 @@ fn populated_state() -> State {
             left: Some(charge(80, true)),
             right: Some(charge(75, false)),
             case: Some(charge(40, true)),
+            headset: None,
+        },
+        health: Health {
+            left: Some(88),
+            right: Some(87),
             headset: None,
         },
         ear: EarReport {
@@ -130,6 +136,9 @@ fn populated_state_lands_every_field_on_its_key() {
     });
     // Past the json macro's recursion limit.
     expected["mic_dictation"] = json!("armed");
+    expected["health_headset"] = json!(0);
+    expected["health_left"] = json!(88);
+    expected["health_right"] = json!(87);
     expected["mic_start_failures"] = json!(14);
     expected["mic_source"] = json!("pods_input.a3047");
     expected["mic_underruns"] = json!(15);

@@ -123,6 +123,22 @@ percent whatever the nibble says. The nibble itself is never written. A
 line. A failed write is tried again after two seconds, or sooner when a newer
 reading or the stop arrives.
 
+The battery readings behind the health estimate are kept in `health.json`
+beside the state file, readable only by its owner. A part is read only while it
+is listening: linked, in the ear and not charging. A sample is written when its
+percent changes, and once more when it stops listening or the daemon starts
+again, which ends the run. Each sample holds the second, the part, the model,
+the percent and whether it was listening. At most 200 samples are kept for each
+part, the oldest dropped first, and the file is written as each new sample
+lands. An estimate needs one listening run that drops at least 10 points over
+at least an hour and no slower than 2 points an hour; a run also ends at a rise
+in percent or more than an hour without a sample. The latest run that qualifies
+sets the estimate: its rate against the listening time Apple publishes for the
+model, capped at 100. It stays unknown for a model with no listening time in
+`Model::listening_minutes`. The estimate is approximate: a loud volume, the
+microphone or the head mouse drain faster than the listening Apple measures and
+lower it, and listening with noise control off raises it.
+
 ### `do`
 
 Asks for one action, named by `action`: `connect`, `disconnect` or `forget`.
@@ -164,8 +180,10 @@ A reply carries the request's `id` and `ok`.
 
 - `get` and `subscribe` reply with `state`, the same object `pods status`
   prints and the state file holds. Besides the keys the older daemon wrote, it
-  carries `notifications_enabled`, the `notifications` setting, and
-  `microphone`, the `microphone` setting. With the setting `off`, `mic` reads
+  carries `notifications_enabled`, the `notifications` setting,
+  `microphone`, the `microphone` setting, and `health_left`, `health_right`
+  and `health_headset`, the health estimate in percent or 0 while no discharge
+  run has qualified. With the setting `off`, `mic` reads
   `stopping` while the link is up and the uplink runs, its STOP is owed or
   awaiting confirmation, or a sink restore is in progress. Otherwise it reads
   `off`. With the setting `auto` or `always`, `mic` reads `blocked` while the

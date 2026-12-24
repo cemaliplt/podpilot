@@ -5,6 +5,7 @@ use pods_proto::model::{Capabilities, Model, canonical_model_number};
 use pods_proto::noise::NoiseMode;
 
 use crate::command::AdaptiveLevel;
+use crate::health::Health;
 use crate::prefs::{MicModels, MicPref};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +25,8 @@ pub struct State {
     pub conversational_awareness: bool,
     pub one_bud_anc_mode: bool,
     pub batteries: Batteries,
+    /// The estimate the battery log supports; unknown until a watched discharge run qualifies.
+    pub health: Health,
     pub ear: EarReport,
     /// `None` before a battery report names the primary bud.
     pub primary: Option<Component>,
@@ -54,6 +57,7 @@ impl Default for State {
             conversational_awareness: false,
             one_bud_anc_mode: false,
             batteries: Batteries::default(),
+            health: Health::default(),
             ear: EarReport::default(),
             primary: None,
             ear_detection_behavior: EarDetectionBehavior::default(),

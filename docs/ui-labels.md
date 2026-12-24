@@ -38,6 +38,7 @@ Casing rules the table does not repeat:
 | `mode.adaptive` | Adaptive | yes | yes | yes | yes |
 | `mode.anc` | Noise Cancellation | yes | yes | yes | yes |
 | `section.battery` | Battery | yes | yes | yes | no |
+| `battery.health` | Battery health | yes | no | no | no |
 | `section.mode` | Listening mode | yes | yes | yes | no |
 | `adaptive.title` | Adaptive noise | yes | yes | yes | yes |
 | `switch.ca` | Conversation Awareness | yes | yes | yes | yes |

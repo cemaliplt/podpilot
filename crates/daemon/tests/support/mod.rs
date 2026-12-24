@@ -200,6 +200,11 @@ impl Session {
         self.state_home().join("pods").join("case.json")
     }
 
+    /// The battery readings the daemon keeps for the health estimate.
+    pub(crate) fn health_file(&self) -> PathBuf {
+        self.state_home().join("pods").join("health.json")
+    }
+
     /// Copies the daemon's state directory to `<KEEP_STATE>/<label>/pods/` when `KEEP_STATE` is set.
     pub(crate) fn keep_state(&self, label: &str) {
         let alphabet =

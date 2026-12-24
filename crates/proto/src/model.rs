@@ -287,6 +287,22 @@ impl Model {
             }
         }
     }
+
+    /// Apple's published listening time on one charge, in minutes, with noise cancellation on where the model has it.
+    ///
+    /// `None` for a model whose numbers Apple has not published, so a health estimate never invents a reference.
+    #[must_use]
+    pub fn listening_minutes(self) -> Option<u16> {
+        match self {
+            Self::AirPods1 | Self::AirPods2 | Self::AirPods4 => Some(300),
+            Self::AirPods3 | Self::AirPodsPro2Lightning | Self::AirPodsPro2USBC => Some(360),
+            Self::AirPods4ANC => Some(240),
+            Self::AirPodsPro => Some(270),
+            Self::AirPodsPro3 => Some(480),
+            Self::AirPodsMaxLightning | Self::AirPodsMaxUSBC => Some(1_200),
+            Self::Unknown | Self::AirPods5 | Self::AirPods5WirelessCase | Self::AirPodsMax2 => None,
+        }
+    }
 }
 
 #[cfg(test)]

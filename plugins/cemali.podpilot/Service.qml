@@ -33,6 +33,9 @@ Item {
   property bool schemaUnsupported: false
   property var leftPod: Model.defaultPod()
   property var rightPod: Model.defaultPod()
+  property int healthLeft: Model.LEVEL_UNKNOWN
+  property int healthRight: Model.LEVEL_UNKNOWN
+  property int healthHeadset: Model.LEVEL_UNKNOWN
   property var caseBattery: ({ level: Model.LEVEL_UNKNOWN, charging: false })
   property var headsetBattery: ({ level: Model.LEVEL_UNKNOWN, charging: false })
   property string lastError: ""
@@ -46,6 +49,8 @@ Item {
   property int headmouseMovesPx: 0
 
   readonly property string micCue: hasAirPods ? Model.micCue(mic, micDictation) : ""
+  readonly property string healthSummary: hasBattery
+    ? Model.healthSummary(isHeadset, healthLeft, healthRight, healthHeadset) : ""
   readonly property bool lowBattery: daemonReachable && Model.anyLow(isHeadset, leftPod, rightPod, headsetBattery)
   readonly property int lowestLevel: daemonReachable
     ? Model.lowestLevel(isHeadset, leftPod, rightPod, headsetBattery) : Model.LEVEL_UNKNOWN
@@ -143,6 +148,9 @@ Item {
     supportsOneBudANC = status.supportsOneBudANC
     leftPod = status.left
     rightPod = status.right
+    healthLeft = status.healthLeft
+    healthRight = status.healthRight
+    healthHeadset = status.healthHeadset
     caseBattery = status.caseBattery
     headsetBattery = status.headset
     lidState = status.lidState

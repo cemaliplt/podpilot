@@ -22,7 +22,7 @@ use tokio::runtime::{Builder, Handle};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 
-use super::{Connector, DeviceEvent, Input, Outlets, REQUEST_QUEUE, Request, drive, queue};
+use super::{Connector, DeviceEvent, Input, Outlets, REQUEST_QUEUE, Request, Saved, drive, queue};
 use crate::daemon::hub::Hub;
 use crate::daemon::{audio, dictation, keys, media, notify};
 
@@ -43,6 +43,7 @@ pub(in crate::daemon) fn unread_outlets() -> Outlets {
     let (media, _unread) = media::queue();
     let (monitor, _unwatched) = watch::channel(false);
     let (case, _unkept) = watch::channel(None);
+    let (health, _unkept) = watch::channel(pods_core::health::BatteryLog::default());
     let (mic, _unread) = watch::channel(crate::daemon::mic::Request::CLOSE);
     Outlets {
         keepalive: watch::channel(None).0,
@@ -53,6 +54,7 @@ pub(in crate::daemon) fn unread_outlets() -> Outlets {
         media,
         monitor,
         case,
+        health,
         mic,
         mic_reader: watch::channel(None).1,
         dictation: dictation::Outlet::new(refusing()),
@@ -221,7 +223,7 @@ impl Running {
                     requests,
                     connector,
                     unread_outlets(),
-                    None,
+                    Saved::default(),
                 ));
                 // An error is a dropped `Running`, which stops the driver all the same.
                 asked.await.ok();

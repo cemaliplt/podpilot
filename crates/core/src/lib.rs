@@ -3,6 +3,7 @@
 
 pub mod case_memory;
 pub mod command;
+pub mod health;
 pub mod legacy;
 pub mod link;
 pub mod policy;

@@ -540,6 +540,20 @@ Panel {
               pod: ({ level: pods.caseBattery.level, charging: pods.caseBattery.charging, inEar: false })
               meta: root.lidLabel !== "" ? root.lidLabel : root.lastLidLabel
             }
+
+            // Drawn from watched discharge runs, so it appears only once one has qualified.
+            Text {
+              visible: pods.healthSummary !== ""
+              width: parent.width
+              leftPadding: Style.spacing.controlPaddingX
+              rightPadding: Style.spacing.controlPaddingX
+              textFormat: Text.PlainText
+              text: Model.LABEL_BATTERY_HEALTH + " · " + pods.healthSummary
+              color: root.quiet
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              wrapMode: Text.WordWrap
+            }
           }
         }
 

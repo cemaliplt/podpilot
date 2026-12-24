@@ -628,6 +628,7 @@ fn reset_device_clears_the_link_fields_and_keeps_preferences() {
             }),
             headset: None,
         },
+        health: crate::health::Health::default(),
         ear: EarReport {
             primary: EarPlacement::InEar,
             secondary: EarPlacement::InCase,

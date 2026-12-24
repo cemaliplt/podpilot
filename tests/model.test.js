@@ -4,7 +4,7 @@
 Deno.test("Omarchy plugin model and contrast", () => {
   const source = Deno.readTextFileSync(new URL("../Model.js", import.meta.url))
   const Model = new Function(
-    source + "; return { parseStatus, podFrom, defaultPod, noiseChange, earChange, switchChange, adaptiveChange, commandFor, refusalText, commandFailureText, advertHint, levelFraction, levelText, podMeta, elideError, availableModes, markVariant, earChoices, earChoiceIndex, earDetectionName, nextEarBehavior, isLow, lowestLevel, anyLow, micCue, barTooltip, noiseModeName, queueChange, holdChange, settleHolds, releaseHold, NOISE_OFF, NOISE_ANC, NOISE_TRANSPARENCY, NOISE_ADAPTIVE, LEVEL_UNKNOWN, NOISE_UNKNOWN, EAR_PAUSE_ONE_OUT, EAR_PAUSE_BOTH_OUT, EAR_DISABLED, LID_UNKNOWN, MAX_ERROR_CHARS, MAX_STATUS_BYTES }"
+    source + "; return { parseStatus, podFrom, defaultPod, healthSummary, healthOf, noiseChange, earChange, switchChange, adaptiveChange, commandFor, refusalText, commandFailureText, advertHint, levelFraction, levelText, podMeta, elideError, availableModes, markVariant, earChoices, earChoiceIndex, earDetectionName, nextEarBehavior, isLow, lowestLevel, anyLow, micCue, barTooltip, noiseModeName, queueChange, holdChange, settleHolds, releaseHold, NOISE_OFF, NOISE_ANC, NOISE_TRANSPARENCY, NOISE_ADAPTIVE, LABEL_BATTERY_HEALTH, LEVEL_UNKNOWN, NOISE_UNKNOWN, EAR_PAUSE_ONE_OUT, EAR_PAUSE_BOTH_OUT, EAR_DISABLED, LID_UNKNOWN, MAX_ERROR_CHARS, MAX_STATUS_BYTES }"
   )()
   const contrastSource = Deno.readTextFileSync(new URL("../Contrast.js", import.meta.url))
   const Contrast = new Function(contrastSource + "; return { inkAlpha, grayInk, compositeInk, contrastRatio, contrastGrounds, worstContrast, liftInk, huedInk, panelInks, barContrastGrounds, barInks, mixInk, QML_ROUNDING_MARGIN, SEPARATOR_ALPHA }")()
@@ -30,6 +30,15 @@ Deno.test("Omarchy plugin model and contrast", () => {
   check("live case has no in_ear", good.caseBattery, { level: 100, charging: false })
   check("live supportsNoiseOff is honoured", good.supportsNoiseOff, false)
   check("live noiseMode", good.noiseMode, 1)
+  check("a line without health keys reads unknown", good.healthLeft, Model.LEVEL_UNKNOWN)
+  check("a health summary waits for an estimate", Model.healthSummary(false, good.healthLeft, good.healthRight, good.healthHeadset), "")
+  check("health parses a percentage", Model.healthOf(87), 87)
+  check("a zero health reads unknown", Model.healthOf(0), Model.LEVEL_UNKNOWN)
+  check("a health above a hundred reads unknown", Model.healthOf(101), Model.LEVEL_UNKNOWN)
+  check("buds show both estimates", Model.healthSummary(false, 88, 87, Model.LEVEL_UNKNOWN), "Left ~88% · Right ~87%")
+  check("a missing side is left out", Model.healthSummary(false, Model.LEVEL_UNKNOWN, 87, Model.LEVEL_UNKNOWN), "Right ~87%")
+  check("a headset shows its one estimate", Model.healthSummary(true, Model.LEVEL_UNKNOWN, Model.LEVEL_UNKNOWN, 91), "~91%")
+  check("the label names the estimate", Model.LABEL_BATTERY_HEALTH, "Battery health")
 
   const v1Line = Deno.readTextFileSync(new URL("../crates/core/tests/fixtures/status-v1.0.0.json", import.meta.url))
   const v1 = Model.parseStatus(v1Line)

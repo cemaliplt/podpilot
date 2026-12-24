@@ -17,6 +17,9 @@ pub const CPP_KEY_COUNT: usize = 36;
 #[rustfmt::skip]
 pub const ADDITIVE_KEYS: &[&str] = &[
     "notifications_enabled",
+    "health_headset",
+    "health_left",
+    "health_right",
     "audio_server",
     "advert_intake",
     "microphone",
@@ -96,6 +99,18 @@ pub fn to_status_object(state: &State) -> Value {
             Value::from(state.ear_detection_behavior.number()),
         ),
         ("lid_state", Value::from(state.lid_state.number())),
+        (
+            "health_headset",
+            Value::from(state.health.of(Component::Headset).unwrap_or(0)),
+        ),
+        (
+            "health_left",
+            Value::from(state.health.of(Component::Left).unwrap_or(0)),
+        ),
+        (
+            "health_right",
+            Value::from(state.health.of(Component::Right).unwrap_or(0)),
+        ),
         ("notifications_enabled", Value::from(state.notifications)),
         ("audio_server", Value::from(state.audio_server.word())),
         ("advert_intake", Value::from(state.advert_intake.word())),

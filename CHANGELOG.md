@@ -15,6 +15,9 @@ included in the base.
   during dictation, teeth click and sample counts), plus the standalone
   `cemali.podpilot` bar widget under `plugins/cemali.podpilot` with its
   own icon and pages.
+- Battery health: an estimate for each bud, or for AirPods Max, drawn from
+  listening runs of an hour or more and shown in the `cemali.podpilot` panel
+  and in `pods status` as `health_left`, `health_right` and `health_headset`.
 - Repository: PodPilot README and PODPILOT.md, licence files and
   attribution (`NOTICE`), and this changelog section.
 

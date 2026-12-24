@@ -27,6 +27,7 @@ var LOW_BATTERY_PERCENT = 20
 
 // The words docs/ui-labels.md lists, which tests/ui_labels.test.js holds to the other surfaces.
 var LABEL_BATTERY = "Battery"
+var LABEL_BATTERY_HEALTH = "Battery health"
 var LABEL_LISTENING_MODE = "Listening mode"
 var LABEL_ADAPTIVE_NOISE = "Adaptive noise"
 var LABEL_EAR_DETECTION = "Ear detection"
@@ -129,6 +130,9 @@ function defaultStatus() {
     lidState: LID_UNKNOWN,
     left: defaultPod(),
     right: defaultPod(),
+    healthLeft: LEVEL_UNKNOWN,
+    healthRight: LEVEL_UNKNOWN,
+    healthHeadset: LEVEL_UNKNOWN,
     caseBattery: { level: LEVEL_UNKNOWN, charging: false },
     headset: { level: LEVEL_UNKNOWN, charging: false }
   }
@@ -137,6 +141,22 @@ function defaultStatus() {
 function intOr(value, fallback) {
   var n = parseInt(value, 10)
   return isFinite(n) ? n : fallback
+}
+
+// The daemon writes 0 for an estimate it has no watched discharge run for yet.
+function healthOf(value) {
+  var n = intOr(value, 0)
+  return n >= 1 && n <= 100 ? n : LEVEL_UNKNOWN
+}
+
+// Sample input: healthSummary(false, 88, 87, -1) -> "Left ~88% · Right ~87%".
+// The health estimate is a percentage of the charge a new pair held, so it is always approximate.
+function healthSummary(isHeadset, left, right, headset) {
+  if (isHeadset) return headset === LEVEL_UNKNOWN ? "" : "~" + headset + "%"
+  var parts = []
+  if (left !== LEVEL_UNKNOWN) parts.push(LABEL_LEFT + " ~" + left + "%")
+  if (right !== LEVEL_UNKNOWN) parts.push(LABEL_RIGHT + " ~" + right + "%")
+  return parts.join(" \u00b7 ")
 }
 
 // A daemon older than the capability keys sends nothing, which is not the same as false.
@@ -244,6 +264,9 @@ function parseStatus(raw) {
   status.lidState = intOr(parsed.lid_state, LID_UNKNOWN)
   status.left = podFrom(parsed.left)
   status.right = podFrom(parsed.right)
+  status.healthLeft = healthOf(parsed.health_left)
+  status.healthRight = healthOf(parsed.health_right)
+  status.healthHeadset = healthOf(parsed.health_headset)
   var caseRaw = podFrom(parsed["case"])
   status.caseBattery = { level: caseRaw.level, charging: caseRaw.charging }
   var headsetRaw = podFrom(parsed.headset)

@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use pods_core::case_memory::CaseMemory;
 use pods_core::command::{Command, Outcome};
+use pods_core::health::BatteryLog;
 use pods_core::link::{
     Action, Call, DeviceAction, End, Event, Machine, Phase, STATE_POPULATED_LINE, SavedKeys,
     Signal, Ticket, phase_change_line,
@@ -125,6 +126,8 @@ pub(super) struct Outlets {
     pub(super) monitor: watch::Sender<bool>,
     /// The last case reading and its device, which the case file keeps for the next start.
     pub(super) case: watch::Sender<Option<CaseMemory>>,
+    /// The battery log, which the health file keeps for the next start.
+    pub(super) health: watch::Sender<BatteryLog>,
     /// The latest source request; a watch, so turns of the setting while an open hangs never drop the last.
     pub(super) mic: watch::Sender<mic::Request>,
     pub(super) keepalive: watch::Sender<Option<u32>>,
@@ -140,6 +143,13 @@ pub(super) struct Outlets {
 }
 
 pub(super) type Connector = Arc<dyn Fn(BdAddr) -> Result<Channel, ChannelError> + Send + Sync>;
+
+/// What the previous run left for the link to start from.
+#[derive(Debug, Default)]
+pub(super) struct Saved {
+    pub(super) keys: Option<SavedKeys>,
+    pub(super) health: BatteryLog,
+}
 
 /// The one place the queue's bound is set.
 pub(super) fn queue() -> (mpsc::Sender<Input>, mpsc::Receiver<Input>) {
@@ -175,9 +185,10 @@ pub(super) async fn drive(
     requests: mpsc::Sender<Request>,
     connector: Connector,
     outlets: Outlets,
-    keys: Option<SavedKeys>,
+    saved: Saved,
 ) {
-    let mut driver = Driver::new(hub, feedback, requests, connector, outlets, keys);
+    let mut driver = Driver::new(hub, feedback, requests, connector, outlets, saved.keys);
+    driver.health = saved.health;
     for effect in driver.policy.start() {
         driver.route(effect);
     }
@@ -236,8 +247,10 @@ struct Driver {
     resets: u32,
     /// The lifetime counters at the open edge of the current recorder span.
     mic_span_start: Option<MicCounts>,
-    /// The Unix second the kept case is dated and aged by.
+    /// The Unix second the kept case is dated and aged by, and the log's samples are stamped with.
     unix_now: fn() -> u64,
+    /// The readings the health estimate is drawn from; its writer keeps them across restarts.
+    health: BatteryLog,
 }
 
 /// A shutdown held until the uplink's exit is done or `by` passes, on the clock of `started`.
@@ -276,6 +289,7 @@ impl Driver {
             resets: 0,
             mic_span_start: None,
             unix_now: case_file::unix_now,
+            health: BatteryLog::default(),
         }
     }
 
@@ -567,6 +581,10 @@ impl Driver {
 
     /// Publishes preferences and state only when each changes.
     fn publish(&mut self, mut next: State) {
+        if self.health.observe(&next, (self.unix_now)()) {
+            self.outlets.health.send_replace(self.health.clone());
+        }
+        next.health = self.health.health(next.model);
         self.keep_case(&mut next);
         self.publish_keepalive();
         let prefs = Prefs::of(&next);
