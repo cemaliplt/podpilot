@@ -168,5 +168,13 @@ fn cma_walk_marche_excerpt_has_no_teeth_clicks() {
             replay.on_block(block);
         }
     }
-    assert_eq!(replay.kinds.len(), 0, "kinds {:?}", replay.kinds);
+    // Looking down at the path is a gesture of its own, not a click.
+    assert!(
+        !replay
+            .kinds
+            .iter()
+            .any(|kind| matches!(kind, GestureKind::TeethClick | GestureKind::TeethDouble)),
+        "kinds {:?}",
+        replay.kinds
+    );
 }

@@ -279,17 +279,17 @@ function parseHeadmouseConfig(raw) {
   var out = { ok: false, enabled: false, sensitivityPercent: 100, pauseWhenMic: true }
   var text = String(raw || "").trim()
   if (text === "") return out
-  var parsed
+  var fields
   try {
-    parsed = JSON.parse(text)
+    fields = JSON.parse(text)
   } catch (e) {
     return out
   }
-  if (!parsed || typeof parsed !== "object") return out
+  if (!fields || typeof fields !== "object") return out
   out.ok = true
-  out.enabled = parsed.enabled === true
-  out.pauseWhenMic = parsed.pause_mouse_when_mic !== false
-  var mouse = parsed.mouse
+  out.enabled = fields.enabled === true
+  out.pauseWhenMic = fields.pause_mouse_when_mic !== false
+  var mouse = fields.mouse
   if (mouse && typeof mouse === "object" && typeof mouse.sensitivity_x === "number" && isFinite(mouse.sensitivity_x)) {
     out.sensitivityPercent = Math.min(300, Math.max(25, Math.round(mouse.sensitivity_x * 100)))
   }
@@ -301,18 +301,18 @@ function parseHeadmouseStatus(raw) {
   var out = { ok: false, started: false, samples: 0, clicks: 0, movesPx: 0 }
   var text = String(raw || "").trim()
   if (text === "") return out
-  var parsed
+  var fields
   try {
-    parsed = JSON.parse(text)
+    fields = JSON.parse(text)
   } catch (e) {
     return out
   }
-  if (!parsed || typeof parsed !== "object") return out
+  if (!fields || typeof fields !== "object") return out
   out.ok = true
-  out.started = parsed.started === true
-  out.samples = Math.max(0, intOr(parsed.samples, 0))
-  out.clicks = Math.max(0, intOr(parsed.clicks, 0))
-  out.movesPx = Math.max(0, intOr(parsed.moves_px, 0))
+  out.started = fields.started === true
+  out.samples = Math.max(0, intOr(fields.samples, 0))
+  out.clicks = Math.max(0, intOr(fields.clicks, 0))
+  out.movesPx = Math.max(0, intOr(fields.moves_px, 0))
   return out
 }
 
