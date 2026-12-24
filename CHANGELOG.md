@@ -18,6 +18,9 @@ included in the base.
 - Battery health: an estimate for each bud, or for AirPods Max, drawn from
   listening runs of an hour or more and shown in the `cemali.podpilot` panel
   and in `pods status` as `health_left`, `health_right` and `health_headset`.
+- The head mouse config is checked only while the AirPods are connected, so
+  an idle daemon no longer wakes every second.
+- README: how to give the head mouse access to `/dev/uinput`.
 - Repository: PodPilot README and PODPILOT.md, licence files and
   attribution (`NOTICE`), and this changelog section.
 

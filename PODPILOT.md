@@ -1,13 +1,12 @@
 # PodPilot
 
-**PodPilot** — AirPods head mouse + dictation microphone for Linux, in one
-application.
+AirPods head mouse and dictation microphone for Linux, in one application.
 
 PodPilot is a downstream fork of [Pods](https://github.com/superultrainc/pods)
 (Superwhisper's Rust daemon: battery, listening modes, ear detection and the
 64 kHz PipeWire microphone) with the head-tracking features of
 [MousePods](https://github.com/starman-tech/mousepods) (Matteo Gaudioso)
-ported on top: head mouse, jaw/head gestures, calibration profiles, and
+ported on top: head mouse, teeth and head gestures, calibration profiles, and
 OpenTrack output. A single AACP session carries both the sensor stream
 (opcode `0x17`) and the microphone uplink (opcode `0x58`) on the one link.
 The head mouse pauses while the microphone is on by default
@@ -28,7 +27,7 @@ it is recognisably a different application from stock Pods.
 ## Scope
 
 In scope (phased, see below): head mouse (`uinput`), the gesture engine
-(teeth click/double, nod, shake, tilts, look, jaw clench), calibration
+(teeth click/double, nod, shake, tilts, look), calibration
 profiles, OpenTrack UDP output, sim joystick, Proton/Wine game bridge,
 spatial audio (HRTF rendered through a PipeWire sink; HRTF data downloaded
 at runtime, not shipped), and a simple settings page as the second page of
@@ -61,6 +60,9 @@ headset HID tracking, the browser extension, and a standalone web UI server
   `plugins/cemali.podpilot` is a standalone PodPilot bar widget with its
   own icon and pages. Still open: a calibration flow UI (derivation exists,
   no flow yet), the sim joystick output, and the Proton/Wine game bridge.
+- **Battery health (done, outside the phases):** the daemon estimates each
+  bud's health from listening runs (`crates/core/src/health.rs`), the
+  standalone widget shows it, and `pods status` carries it.
 - **Phase 3, spatial audio (not started):** `pods-spatial` crate, PipeWire
   sink, runtime HRTF download with its MIT attribution recorded in
   `NOTICE`.
@@ -71,8 +73,8 @@ PodPilot work lives on this `podpilot` branch, the only development branch
 on the fork, as additive crates/modules with small integration diffs. The
 GitHub default branch is `podpilot`, so the repository landing page shows
 PodPilot and its README. There is no `main` branch on this fork: upstream
-Pods is tracked through the `upstream` remote, and rebases go onto
-`upstream/main`.
+Pods is tracked through the `upstream` remote, and its release tags are
+merged into `podpilot`, most recently v1.0.11.
 MousePods is tracked as the `mousepods` remote for reference; ported files
 carry per-file derivation headers (Apache-2.0, see `NOTICE`). Every phase
 is reviewed for licence cleanliness before merging: no AGPL code or
@@ -93,7 +95,7 @@ These rules are gates, not guidance: ported code does not merge without them.
   ```
 
 - Every reused MousePods documentation file, finding, or capture (CC BY 4.0)
-  carries its attribution with the material itself — an inline header where
+  carries its attribution with the material itself: an inline header where
   the format allows comments, otherwise an entry in the fixtures manifest
   next to the files (creator, copyright notice, licence reference, warranty
   disclaimer, source URI, and a "changes made" note). The canonical

@@ -201,7 +201,7 @@ line of code the reviewer assumed was missing. Do not change code you believe is
 correct just to close a finding faster, and do not expect a finding to stick just
 because it sounds serious.
 
-A merged pull request lands on `main` as one squash commit.
+A merged pull request lands on `podpilot` as one squash commit.
 
 ## Security
 

@@ -61,6 +61,7 @@ variants (Lightning, USB-C, wireless case).
 | `left`, `right` | object | always written, `{available, charging, in_ear, level}` | level -1, not charging, not in ear |
 | `case` | object | always written, `{available, charging, level}`, no `in_ear` | level -1, not charging |
 | `headset` | object | always written, same shape as `case`, the one battery of an AirPods Max | level -1, not charging |
+| `health_left`, `health_right`, `health_headset` | int | estimated battery health, 1 to 100; 0 while unknown, see [protocol 1](../docs/protocol-1.md) | -1, unknown |
 | `is_pro_series` | bool | AirPods Pro, Pro 2 and Pro 3; the bar draws the Pro mark from it | false |
 | `is_headset` | bool | AirPods Max and Max 2 | false |
 | `supports_noise_off` | bool | whether the model supports Off listening mode (true on all models; `ALLOW_OFF_OPTION` 0x34 is unlocked automatically when Off is written) | true |

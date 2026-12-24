@@ -21,6 +21,9 @@ and the same AACP link:
   clicks. Nod, shake, tilt left, tilt right, look up and look down are
   detected too and can be mapped to `left_click`, `right_click` or `none`
   in the config; they default to `none`.
+- **Battery health.** An estimate for each bud, drawn from how fast it
+  drains while you listen. It needs one listen of at least an hour that
+  uses 10 percent or more, and it is approximate.
 - **OpenTrack output.** Head poses over UDP (default `127.0.0.1:4242`,
   120 Hz) for flight and driving simulators, from the same calibrated
   sensor stream.
@@ -30,7 +33,7 @@ and the same AACP link:
 - **Omarchy panels.** A source install puts head mouse controls (enable,
   sensitivity, pause during dictation, teeth click and sample counts) in
   the panel, and `plugins/cemali.podpilot` is a standalone PodPilot bar
-  widget with its own icon and pages.
+  widget with its own icon and pages, which also shows battery health.
 
 Not in this build yet: spatial audio, a sim joystick output and the
 Proton/Wine game bridge. They are the later phases in
@@ -56,17 +59,41 @@ prerequisites are listed in [CONTRIBUTING.md](CONTRIBUTING.md) under
 > installs upstream Pods without the head mouse, so use the source
 > install above for PodPilot.
 
+On Omarchy, the installer stops if the stock `pods` package is installed,
+because both provide `podsd.service`. Remove it first with
+`omarchy pkg drop pods`.
+
 To use the standalone Omarchy widget instead of the panel from the source
 install, link `plugins/cemali.podpilot` into
 `~/.config/omarchy/plugins/cemali.podpilot`.
 
+## Let the head mouse move the cursor
+
+The head mouse writes to `/dev/uinput`, which only root can open on many
+systems, and the installer does not change that. This udev rule gives the
+user logged in at the machine access:
+
+```sh
+echo 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' |
+  sudo tee /etc/udev/rules.d/60-podpilot-uinput.rules
+sudo udevadm control --reload
+sudo udevadm trigger /dev/uinput
+```
+
+Keep the number below 73: systemd grants the access in
+`73-seat-late.rules`, so a rule that sorts after it has no effect. Any
+program you run can then create a virtual keyboard or mouse. The rest of
+PodPilot works without this rule.
+
 ## Head mouse config
 
 The head mouse is off by default. The daemon reads `headmouse.json` from
-the same state directory as its `status.json`, polls it every second while
-running, and writes `headmouse-status.json` next to it (`started`,
-`samples`, `clicks`, `moves_px`). The Omarchy panels write the file for
-you: enable, sensitivity (0.1 to 4.0) and pause during dictation.
+the same state directory as its `status.json`
+(`~/.local/state/pods` unless `XDG_STATE_HOME` is set), checks it every
+second while the AirPods are connected, and writes `headmouse-status.json`
+next to it (`started`, `samples`, `clicks`, `moves_px`). The Omarchy
+panels write the file for you: enable, sensitivity (25 to 300 percent;
+100 percent is 1.0 in the file) and pause during dictation.
 
 Minimal config by hand:
 
@@ -88,8 +115,8 @@ Gesture names are `teeth_click`, `teeth_double`, `nod`, `shake`,
 PodPilot inherits the Pods daemon and surfaces: per-bud and case battery
 with charging state, Off/Transparency/Adaptive/Noise Cancellation with the
 Adaptive noise slider, Conversation Awareness, One-Bud ANC, ear detection
-with MPRIS pause and resume, auto connect, battery notifications on
-Omarchy, and the 64 kHz PipeWire microphone that never switches playback
+with MPRIS pause and resume, auto connect, battery and connection
+notifications, and the 64 kHz PipeWire microphone that never switches playback
 to a headset profile. One daemon, `podsd.service`, serves every desktop:
 the Omarchy bar panel, GNOME Shell 46 to 51, KDE Plasma 6, and
 StatusNotifierItem trays such as Waybar. On NixOS, use the flake and
@@ -97,7 +124,7 @@ Home Manager module in [docs/nix.md](docs/nix.md).
 
 Full inherited documentation lives in the
 [upstream Pods README](https://github.com/superultrainc/pods) (distro and
-installer notes, desktop setup, speed bounds) and in this repository:
+installer notes, desktop setup) and in this repository:
 [D-Bus API](docs/dbus-api.md), [local socket protocol](docs/protocol-1.md),
 [Waybar recipe](docs/waybar.md) and
 [hardware tests](docs/hardware-tests.md).

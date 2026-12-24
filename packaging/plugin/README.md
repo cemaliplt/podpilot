@@ -20,7 +20,8 @@ your changes back through the `pods` client.
 - A head mouse section (PodPilot): enable the head mouse, set its
   sensitivity, choose whether it pauses during dictation, and read the
   teeth click and sensor sample counts from `headmouse-status.json`. It is
-  off by default.
+  off by default, and moving the cursor needs access to `/dev/uinput`; see
+  the [README](https://github.com/cemaliplt/podpilot#let-the-head-mouse-move-the-cursor).
 - Shell IPC target `pods`: `open` or `show`, `close` or `hide`, `toggle`,
   `refresh`, `noise` (the next listening mode) and `status` (the current one).
 

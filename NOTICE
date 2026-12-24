@@ -58,7 +58,7 @@ from MousePods remain under Apache-2.0 as described above.
 
 Components deliberately NOT included
 --------------------------------------
-The following MousePods components are excluded from PodPilot entirely —
+The following MousePods components are excluded from PodPilot entirely:
 their code is not copied, vendored, or required at runtime:
 
   * The Garmin watch module (garmin/) and its optional dependency
@@ -86,7 +86,7 @@ part of this distribution:
     types were translated by the FaceTrackNoIR/FreeTrack teams.
 
   * KEMAR HRTF measurements by Bill Gardner and Keith Martin (MIT Media
-    Lab), MIT licence, in SOFA format from sofacoustics.org — downloaded
+    Lab), MIT licence, in SOFA format from sofacoustics.org, downloaded
     at runtime on first use, not shipped with PodPilot (the same approach
     as MousePods). If a future release ever bundles an HRTF file, its
     MIT notice must ship with it.

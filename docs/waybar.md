@@ -11,8 +11,10 @@ appears in the Waybar tray on Hyprland and Sway when AirPods are connected or
 reporting battery levels nearby. Middle click cycles the listening mode, and
 scrolling steps the Adaptive level by 5 percent while Adaptive is on.
 
-The README's [tray notes](../README.md#waybar-and-other-trays) cover when the
-daemon hides the item and how `PODS_TRAY` overrides that.
+The daemon hides the item when it finds the Omarchy widget, when GNOME Shell
+reports the GNOME extension enabled, or when the Plasma widget is on a panel or
+in the system tray. Set `PODS_TRAY=0` or `PODS_TRAY=1` in the daemon's
+environment to turn the item off or force it on.
 
 ## Battery text module
 
